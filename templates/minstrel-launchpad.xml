@@ -12,7 +12,7 @@
   <MyIP/>
   <Shell>sh</Shell>
   <Privileged>false</Privileged>
-  <Support>https://github.com/imush/minstrel/discussions/categories/launchpad</Support>
+  <Support>https://forums.unraid.net/topic/201492-minstrel-launchpad-reach-your-own-music-from-outside-the-house/</Support>
   <Project>https://github.com/imush/minstrel-launchpad</Project>
   <Overview>
     Reach your own music from outside the house. minstrel-launchpad sits on
@@ -29,6 +29,10 @@
 
     After starting it, open the container log for a one-time link that sets
     the console password.
+
+    Support: the Unraid forum thread is for Unraid-specific questions.
+    Anything else about the launchpad or the Minstrel app belongs in the
+    Minstrel discussions: https://github.com/imush/minstrel/discussions
   </Overview>
   <Description>
     Reach your own music from outside the house.
@@ -45,6 +49,9 @@
     &#8226; Web console for pairing, naming devices and revoking them
 
     Open the container log after first start for the console setup link.
+
+    Unraid-specific questions go to the support thread; anything else to
+    https://github.com/imush/minstrel/discussions
   </Description>
   <Category>MediaApp:Music Tools:Utilities</Category>
   <WebUI>http://[IP]:7444/</WebUI>

@@ -10,8 +10,9 @@
     servers on your home network when you are not at home, over a pinned TLS
     connection that only devices you have paired can use. One small Go binary,
     no account, nothing sent anywhere else. The image here is the one built
-    from each release tag of the project below, and support happens in the
-    Minstrel discussions, linked on the application.
+    from each release tag of the project below. Unraid-specific questions go
+    to the support thread linked on the application; anything else to the
+    Minstrel discussions at https://github.com/imush/minstrel/discussions.
   </Profile>
   <Icon>https://minstrelplayer.org/apple-touch-icon.png</Icon>
   <WebPage>https://minstrelplayer.org/launchpad</WebPage>
