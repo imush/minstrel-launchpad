@@ -24,8 +24,12 @@
     path. Where a port cannot be opened &#8212; carrier-grade NAT, for instance
     &#8212; it can fall back to a relay you run yourself.
 
+    It can also present Subsonic servers (Navidrome, Gonic, Airsonic) to the
+    app as media servers, with the passwords kept on the launchpad.
+
     Needs host networking: media servers are found with SSDP multicast, which
-    a Docker bridge network does not carry.
+    a Docker bridge network does not carry. Uses ports 7443 (the app), 7444
+    (the web console) and 7445 (the Subsonic bridge, home network only).
 
     After starting it, open the container log for a one-time link that sets
     the console password.
@@ -44,6 +48,7 @@
     nothing sent anywhere you did not choose.
 
     &#8226; Works with any UPnP/DLNA media server on the same network
+    &#8226; Plays Subsonic servers (Navidrome and others) as media servers too
     &#8226; ffmpeg is included, so it can send a smaller copy over mobile data
     &#8226; Optional self-hosted relay for homes behind carrier-grade NAT
     &#8226; Web console for pairing, naming devices and revoking them

@@ -120,6 +120,21 @@ func (a *account) browseChildren(ctx context.Context, id string, p page, l links
 		if err != nil {
 			return browseResult{}, notFoundAs(err, id)
 		}
+		if len(ar.Album) == 0 {
+			// Found by search, but credited on no album of their own: a
+			// composer, usually. Their albums are in the Composers view.
+			if albums, ok := a.composerAlbums(ctx, ar.Name); ok {
+				start, end := p.window(len(albums))
+				for _, al := range albums[start:end] {
+					d.container(container{
+						id: "calbum/" + url.PathEscape(ar.Name) + "/" + al.ID, parent: id, title: al.Name,
+						class: classAlbum, childCount: -1, artist: al.Artist, date: year(al.Year),
+						art: l.art(al.CoverArt, defaultArtSize),
+					})
+				}
+				return result(d, len(albums)), nil
+			}
+		}
 		start, end := p.window(len(ar.Album))
 		for _, al := range ar.Album[start:end] {
 			d.album(al, id, l)
@@ -297,6 +312,17 @@ func (a *account) browseChildren(ctx context.Context, id string, p page, l links
 	return browseResult{}, noSuchObject(id)
 }
 
+// composerAlbums lists the albums someone composed for, from the composer
+// index.
+func (a *account) composerAlbums(ctx context.Context, name string) ([]subsonic.Album, bool) {
+	idx, err := a.cache.composers.get(ctx)
+	if err != nil {
+		return nil, false
+	}
+	albums, ok := idx.albums[name]
+	return albums, ok && len(albums) > 0
+}
+
 // allAlbums reads one of the open-ended album lists, up to shortList.
 func (a *account) allAlbums(ctx context.Context, kind string) ([]subsonic.Album, error) {
 	return a.client.AlbumList(ctx, kind, 0, shortList, "")
@@ -462,8 +488,12 @@ func (a *account) search(ctx context.Context, containerID, criteria string, p pa
 			return browseResult{}, err
 		}
 		for _, ar := range res.Artist {
+			n := ar.AlbumCount
+			if n == 0 {
+				n = -1 // a composer, say: not empty, just not counted here
+			}
 			d.container(container{id: "artist/" + ar.ID, parent: "artists", title: ar.Name,
-				class: classArtist, childCount: ar.AlbumCount, art: l.art(ar.CoverArt, defaultArtSize)})
+				class: classArtist, childCount: n, art: l.art(ar.CoverArt, defaultArtSize)})
 		}
 	case strings.HasPrefix(class, "object.container.album"):
 		s.AlbumCount, s.AlbumOffset = count, start
@@ -475,20 +505,40 @@ func (a *account) search(ctx context.Context, containerID, criteria string, p pa
 			d.album(al, "albums/name", l)
 		}
 	case class == "" || strings.HasPrefix(class, "object.item"):
-		s.SongCount, s.SongOffset = count, start
-		res, err := a.client.Search(ctx, s)
-		if err != nil {
-			return browseResult{}, err
-		}
-		for _, song := range res.Song {
-			if composerOnly && !composedBy(song, query) {
-				continue
+		var songs []subsonic.Song
+		exact, matched := false, 0
+		if composerOnly {
+			// search3 can't be limited to composers, so its pages don't line
+			// up with the matches; read on from the start, filtering, until
+			// the window asked for is full.
+			var err error
+			songs, exact, err = a.composerSongs(ctx, query, start+count)
+			if err != nil {
+				return browseResult{}, err
 			}
+			matched = len(songs)
+			songs = songs[min(start, len(songs)):min(start+count, len(songs))]
+		} else {
+			s.SongCount, s.SongOffset = count, start
+			res, err := a.client.Search(ctx, s)
+			if err != nil {
+				return browseResult{}, err
+			}
+			songs = res.Song
+		}
+		for _, song := range songs {
 			parent := "0"
 			if song.AlbumID != "" {
 				parent = "album/" + song.AlbumID
 			}
 			d.track(song, parent, l)
+		}
+		if composerOnly {
+			total := 0
+			if exact {
+				total = matched
+			}
+			return result(d, total), nil
 		}
 	default:
 		return result(d, 0), nil
@@ -500,6 +550,35 @@ func (a *account) search(ctx context.Context, containerID, criteria string, p pa
 	}
 	return result(d, total), nil
 }
+
+// composerSongs finds up to want songs composed by someone matching query,
+// reading search3 in pages. exact is true when it read every result, so
+// the count is the whole count. It stops after maxComposerScan songs.
+func (a *account) composerSongs(ctx context.Context, query string, want int) ([]subsonic.Song, bool, error) {
+	var out []subsonic.Song
+	for off := 0; off < maxComposerScan; off += pageSize {
+		res, err := a.client.Search(ctx, subsonic.Search{Query: query, SongCount: pageSize, SongOffset: off})
+		if err != nil {
+			return nil, false, err
+		}
+		for _, s := range res.Song {
+			if composedBy(s, query) {
+				out = append(out, s)
+			}
+		}
+		if len(res.Song) < pageSize {
+			return out, true, nil
+		}
+		if len(out) >= want {
+			return out, false, nil
+		}
+	}
+	return out, false, nil
+}
+
+// maxComposerScan bounds one composer search: a query matching a whole
+// library would otherwise read all of it.
+const maxComposerScan = 5000
 
 func composedBy(s subsonic.Song, query string) bool {
 	q := strings.ToLower(query)

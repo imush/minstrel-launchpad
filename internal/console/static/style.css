@@ -201,3 +201,5 @@ button.help {
   background: var(--card); color: var(--text); border: 1px solid var(--line);
   box-shadow: 0 4px 16px rgba(0,0,0,.18); font-size: .875rem; font-weight: normal; line-height: 1.4;
 }
+.subsonic-accounts select { max-width: 100%; }
+.subsonic-accounts td:nth-child(2) { min-width: 11rem; }

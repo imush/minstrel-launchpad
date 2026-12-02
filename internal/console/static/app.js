@@ -603,9 +603,9 @@ start().catch((x) => { $('gate').hidden = false; $('gate-error').textContent = x
 // ---- Subsonic servers ----
 
 const accessChoices = [
-  ['', 'Only devices ticked for it'],
-  ['lan', 'Every paired device at home'],
-  ['remote', 'Every paired device, anywhere'],
+  ['', 'Ticked devices only'],
+  ['lan', 'All devices at home'],
+  ['remote', 'All devices, anywhere'],
 ];
 
 // Every account with its server, in order.
@@ -676,14 +676,16 @@ function serverBlock(s, srv) {
   const table = el('table', { className: 'list subsonic-accounts' },
     el('thead', {}, el('tr', {},
       th('Account'),
-      th('Who', 'Which paired devices see this account in the app. Devices you tick under Paired devices always '
-        + 'see it; this adds every paired device at home, or every paired device wherever it is.'),
+      th('Who', 'Which paired devices see this account in the app. Devices you tick for it under Paired devices '
+        + 'always do. "All devices at home" adds every paired device while it is on your home network; '
+        + '"All devices, anywhere" adds every paired device wherever it is.'),
       th('Read-only', 'Nobody can change playlists through this account, whatever device they use. '
         + 'Leave it on unless you mean to let people edit playlists from the app.'),
       th('Announce', 'Also offer this account on your home network as an ordinary DLNA media server. Every DLNA '
         + 'app and player at home then finds it by itself, paired or not, and can browse and play it, '
         + 'as with any other media server there. Only read-only accounts can be announced. '
-        + 'Away from home nothing changes: only paired devices get in, through the launchpad.'),
+        + 'Away from home, only paired devices get in, through a launchpad. Like any DLNA server at home, '
+        + 'it is also seen by every other launchpad on your network, which offers it to its own paired devices.'),
       th(''))),
     el('tbody', {}, ...rows));
   table.hidden = rows.length === 0;
