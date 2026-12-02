@@ -75,6 +75,48 @@ the launchpad's relay with a short-lived, per-device signed token in the
 path, so a renderer can fetch the stream without being paired. Each token
 covers one object and expires.
 
+## Deployment shapes
+
+Many Navidrome users run it on a VPS or seedbox, not at home. Phase 1 should
+not rule this out, but building shape B waits until a user asks for it.
+
+**A. Launchpad at home, Subsonic anywhere** (the default case):
+
+- The bridge's Subsonic URL can be local (`http://127.0.0.1:4533`) or remote
+  (`https://music.example.com`). Nothing else changes.
+- Home renderers fetch from the home launchpad, which pulls from the cloud.
+- Remote Subsonic calls are slower, so the response cache and timeouts
+  matter more. Use HTTPS for remote URLs; the console warns about plain
+  HTTP to a non-LAN address, since the token auth can be replayed.
+
+**B. Launchpad next to Subsonic in the cloud** (e.g. the same Docker
+compose):
+
+- **Console:** it is home-network-only by design. On a VPS, reach it through
+  an SSH tunnel to localhost. Document that; don't open it to the internet.
+- **Discovery and Announce:** off. They are meaningless there, and Docker
+  networks often can't multicast.
+- **Access:** devices are never on the launchpad's LAN, so only *remote*
+  default access and device ticks apply. The console should hide or explain
+  the LAN options.
+- **Reachability:** a VPS can accept connections, so no satellite is needed.
+  This needs a public listening mode on 7443 with the existing pinned TLS.
+  Check how the app's route detection treats a launchpad that is never
+  local.
+- **Home renderers playing from the cloud:** the stream links point at the
+  cloud launchpad, and DLNA renderers can't check a pinned certificate. The
+  options are plain HTTP with the signed per-object token, or a real
+  certificate (ACME). This is the main open question for shape B.
+- **Transcoding hand-off** (phase 2) matters most here, because VPS upload
+  bandwidth costs money.
+
+**Phase 1 requirements that keep B open:**
+
+- any Subsonic URL;
+- LAN features (discovery, Announce, LAN default access) switch off cleanly
+  when unused;
+- no assumption that the bridge and the renderers share a network.
+
 ## Accounts and access
 
 Settled 2026-12-01. The console:
