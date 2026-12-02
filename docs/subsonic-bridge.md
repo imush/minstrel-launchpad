@@ -52,6 +52,21 @@ renderers. On that port anyone on the LAN can browse it and stream from it,
 like MinimServer. The console says so next to the tick. Accounts that may
 write can't be announced; the console greys the tick out.
 
+Announce opens the account **on the LAN only**. The DLNA port is not
+reachable from outside, because the launchpad has no inbound ports. Away
+from home, only paired devices reach the account, through the relay, by the
+account's default access or a device's tick, exactly as without Announce.
+
+An announced account is browsable by anything at home, so Announce also
+raises the account's default access to **at least LAN**. A paired phone then
+sees in Minstrel what any DLNA app on the same Wi-Fi sees. The console shows
+"none" as unavailable while Announce is ticked.
+
+| Settings | At home | Away |
+|---|---|---|
+| Announce, default LAN | everyone on the LAN | only ticked devices |
+| Announce, default remote | everyone on the LAN | every paired device |
+
 The launchpad has no announcer today, so it is new code. It is small, and
 it is the only part that can slip to just after the MVP.
 
@@ -250,7 +265,7 @@ rather than an error.
 - `settings.Settings` gains `Subsonic []SubsonicServer{Name, URL, Accounts
   []SubsonicAccount{ID, User, Secret, LegacyAuth, Folders, Default (none |
   lan | remote), ReadOnly, Announce}}`; `Announce` is valid only with
-  `ReadOnly`. Secrets live in the existing settings file for
+  `ReadOnly`, and it raises an effective `Default` of none to lan. Secrets live in the existing settings file for
   now; it must be mode 0600, which needs checking.
 - `auth.Device` gains `Subsonic map[accountID]Grant{Write bool}`.
 - Console:
