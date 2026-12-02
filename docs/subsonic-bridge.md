@@ -1,0 +1,349 @@
+# Subsonic bridge: design plan
+
+Status: proposal, 2026-12-01. Phase 0 spike done (findings below);
+decisions settled. Nothing built in the launchpad yet.
+
+## Goal
+
+Make Subsonic-API servers (Navidrome, Gonic, Airsonic, Ampache, ...)
+playable in Minstrel, and in any other UPnP/DLNA control point or renderer,
+without teaching the app Subsonic. The launchpad presents each configured
+Subsonic server as an ordinary UPnP MediaServer.
+
+The app stays pure UPnP. Three reasons:
+
+- Renderers fetch from server URLs, which is UPnP AV.
+- MinimServer-style browse trees are defined by the server.
+- Nothing has to be installed to browse at home.
+
+See the Ideas discussion for the user-facing version of these arguments.
+
+## Shape
+
+```
+Subsonic server  <--Subsonic API (authenticated)--  launchpad bridge  --UPnP-->  Minstrel / renderers
+ (Navidrome :4533)                                   (LAN port, e.g. :7445)
+```
+
+The bridge is **one more UPnP server on the LAN**, served by the launchpad
+on its own port. Everything that already exists then applies unchanged:
+
+| Existing piece | What it does for the bridge |
+|---|---|
+| discovery / Registry | the bridge is registered internally (one entry per account), not discovered |
+| `/api/info` | the app sees it in the home's server list |
+| relay `/u/<ip:port>/` + rewrite | remote browse, stream and art; pinned TLS; paired devices only |
+| transcode | mobile-data AAC, unless the bridge hands it to Subsonic (phase 2) |
+| console | gains a "Subsonic servers" section |
+
+**No SSDP announcement by default.** Minstrel reaches its servers through
+the launchpad even at home. So by default an account is not announced on the
+LAN; it appears only in `/api/info`, filtered per device (see "Accounts and
+access"). Its UPnP endpoints listen on loopback and are reached through the
+relay, which is where the device is identified. Other DLNA apps and
+renderers don't see it, so nothing on the LAN can browse with an owner's
+Subsonic account.
+
+**Optional LAN announcement, for read-only accounts only.** A read-only
+account can be ticked "Announce on LAN". The launchpad then also serves that
+account as an ordinary DLNA server on a LAN port, announced by SSDP
+(NOTIFY alive/byebye, M-SEARCH answers), for other control points and
+renderers. On that port anyone on the LAN can browse it and stream from it,
+like MinimServer. The console says so next to the tick. Accounts that may
+write can't be announced; the console greys the tick out.
+
+The launchpad has no announcer today, so it is new code. It is small, and
+it is the only part that can slip to just after the MVP.
+
+Renderers still have to fetch streams. Stream and art URLs in DIDL point at
+the launchpad's relay with a short-lived, per-device signed token in the
+path, so a renderer can fetch the stream without being paired. Each token
+covers one object and expires.
+
+## Accounts and access
+
+Settled 2026-12-01. The console:
+
+- **Subsonic servers** section: add a server (name, base URL). A server holds
+  **one or more accounts** (user + secret). Each account is presented as its
+  own UPnP server ("Navidrome — alice"), so the same Subsonic server with two
+  users counts as two.
+- Each account has **default access**, chosen from these values (shaped like
+  `VideoReach`):
+  - none (the default; explicitly granted devices only);
+  - LAN (every paired device while at home);
+  - remote (every paired device, anywhere).
+- Each account also has a **read-only** flag. A default account, open to everyone,
+  would normally be read-only.
+- A read-only account can also be **announced on the LAN** as a plain DLNA
+  server (off by default; see above).
+- **Paired devices** each get a checkbox list of accounts. A ticked account
+  is visible to that device wherever it is, in addition to the defaults. A
+  per-device **write** tick on an account allows the playlist actions
+  (phase 3) on that account.
+
+Enforcement is in the launchpad:
+
+- `/api/info` lists only the accounts the device may use from its current
+  route;
+- the relay refuses `/u/` requests to other accounts' bridge origins;
+- write SOAP actions need the write grant.
+
+The Subsonic credentials never leave the launchpad.
+
+## Phase 0 findings (2026-12-01)
+
+**Setup.** The test jail is `subsonic` on the NAS, DHCP 192.168.1.124, with
+`boot=off` and its own jail, not the launchpad's. Music is mounted read-only.
+
+- **Navidrome 0.64.2** comes from pkg, on :4533. Outbound services are off
+  (insights, Last.fm, ListenBrainz, Gravatar). The test admin's password is
+  in the jail at `/root/navidrome-admin.txt`.
+- **upmpdcli 1.10.1 + libupnpp 1.0.5** were built from source; FreeBSD has
+  no package. It needs:
+  - pkg: libnpupnp, libmicrohttpd, jsoncpp, libmpdclient, meson, ninja,
+    python312, py312-requests, py312-python-dotenv, py312-mutagen,
+    **py312-sqlite3** (the plugin crashes without it);
+  - pip: subsonic-connector.
+- Config: `-m 2` (media server only), `plgproxymethod = proxy`,
+  `webserverdocumentroot = 1`. The daemon is started by hand, with no rc.d
+  script.
+
+**Results:**
+
+- **Minstrel browses and plays it** (the user tested it on the phone). The tree:
+  - Albums (12 views, including newest, recently added and random);
+  - Artists;
+  - Songs;
+  - Genres.
+- **Track DIDL from upmpdcli:**
+  - title, album, track number, genre, artist, duration, size, bitrate and
+    sample rate are filled in;
+  - there is one `<res>` (the original) and no alternatives;
+  - stream and art go through upmpdcli's proxy on :49149, with no
+    credentials in the URLs;
+  - quirks: `parentID` is the Subsonic track id, not the container, and
+    protocolInfo has a trailing space.
+- **Ranges on upmpdcli's proxy:** `bytes=N-` works (206). A closed range,
+  `bytes=a-b`, drops the connection. Our bridge must handle both.
+- **Navidrome API:**
+  - OpenSubsonic extensions: transcodeOffset, formPost, songLyrics,
+    indexBasedQueue, transcoding, playbackReport, topSongsByArtistId;
+  - **no `apiKey`**, so token auth (salt + md5) is the baseline.
+- **Composer metadata** is there: songs carry `contributors` with role
+  `composer` and `displayComposer`. A Composers folder is feasible.
+- **Transcoding:** aac, mp3 and opus all work out of the box with
+  `maxBitRate`.
+  - AAC comes as raw ADTS (`audio/aac`), and opus as `audio/ogg`.
+  - `estimateContentLength=true` gives a Content-Length, which is exact for
+    AAC.
+  - `timeOffset=600` on AAC returns the stream from 10:00, so seeking a
+    transcode works.
+
+**Still open:**
+
+- whether M3U-imported playlists can be edited (check in phase 3);
+- an rc.d script for upmpdcli, if the interim route is to be documented for
+  FreeBSD users (Linux users have packages).
+
+### Original phase 0 brief
+
+Run Navidrome + upmpdcli (media-server only) in a **new** NAS jail, never
+the launchpad jail, with a small library. Test Minstrel against it at home
+and remotely through the launchpad.
+
+What it answers:
+
+- Do Minstrel's browse, search, queue, seek, art, CarPlay and Android Auto
+  cope with a Subsonic-shaped tree? Note anything to copy or avoid.
+- Navidrome specifics to verify:
+  - seeking in transcoded streams (`timeOffset` / the OpenSubsonic
+    `transcodeOffset` extension);
+  - `estimateContentLength`;
+  - which transcodings are configured by default;
+  - the OpenSubsonic extensions it reports;
+  - whether playlists imported from M3U files can be edited through the API.
+- Whether the upmpdcli setup snippet in the Ideas post is right
+  (`subsonicserverpath`?).
+
+Output: a short findings note. If upmpdcli works, document it as the
+interim route.
+
+## Phase 1: read-only bridge (MVP)
+
+### Subsonic client (`internal/subsonic`)
+
+- Auth:
+  - prefer the OpenSubsonic `apiKey` extension when the server reports it;
+  - otherwise token auth (`t = md5(password + salt)`, `s = salt`);
+  - `legacyauth` (plain password) only if the user ticks it.
+- Calls:
+  - `ping`, `getOpenSubsonicExtensions`, `getMusicFolders`
+  - `getArtists`, `getArtist`, `getAlbum`, `getAlbumList2`
+  - `getPlaylists`, `getPlaylist`, `getGenres`, `getSongsByGenre`
+  - `search3`, `getCoverArt`, `stream`
+- JSON (`f=json`), with timeouts and a small response cache (artists and
+  genres change rarely). Show server errors (code 40/41 = bad credentials)
+  in the console.
+
+### UPnP device (`internal/bridge`)
+
+- Device description, ContentDirectory:1, ConnectionManager:1 SCPDs.
+- One UDN per Subsonic server, derived from the server URL and user, so it is
+  stable across restarts.
+- Friendly name: "<server name> (Subsonic)", editable.
+- SOAP actions:
+  - `Browse` (BrowseMetadata + BrowseDirectChildren, paging with
+    StartingIndex/RequestedCount, TotalMatches);
+  - `Search`;
+  - `GetSearchCapabilities`, `GetSortCapabilities`, `GetSystemUpdateID`;
+  - `GetProtocolInfo`.
+
+### Object tree
+
+```
+0
+├── Artists        artists → artist/<id> → album/<id> → tracks
+├── Albums         albums/newest | recent | frequent | alpha | random → album/<id>
+├── Genres         genres → genre/<name> → tracks (paged)
+└── Playlists      playlists → playlist/<id> → tracks
+```
+
+- Track object ID: `track/<songId>`, with parentID set to the container it
+  was listed under. The same song listed in several places is the same id.
+- If the server has several music folders, add a folder level, or a console
+  choice of which folders to expose.
+
+### DIDL-Lite for tracks
+
+| DIDL field | Subsonic source |
+|---|---|
+| `dc:title`, `upnp:album`, `upnp:originalTrackNumber`, `dc:date` | song fields |
+| `upnp:genre` | genre |
+| `upnp:artist` | artist |
+| `upnp:artist role="Composer"` | OpenSubsonic `contributors` / `displayComposer` (matters for classical listeners) |
+| `upnp:albumArtURI` | `/a/<coverArtId>` on the bridge |
+| `res` attributes `duration`, `size`, `bitrate`, `sampleFrequency`, `bitsPerSample`, `nrAudioChannels` | song fields; OpenSubsonic `samplingRate`, `bitDepth`, `channelCount` |
+| `res` protocolInfo | `http-get:*:<contentType>:*` |
+
+Containers get `upnp:class` (`object.container.person.musicArtist`,
+`object.container.album.musicAlbum`, `object.container.playlistContainer`,
+`object.container.genre.musicGenre`), `childCount`, and art.
+
+### Search
+
+Map the UPnP criteria Minstrel sends (`upnp:class derivedfrom ...` combined
+with `dc:title` / `upnp:artist` / `upnp:album contains "x"`) to `search3`.
+Results are split by class. Unsupported criteria return the closest match
+rather than an error.
+
+### Media endpoints on the bridge port
+
+- `/s/<songId>`: stream. Proxies `stream.view` with the credentials and
+  forwards `Range`. Phase 1 sends originals only (`format=raw`).
+- `/a/<coverId>?size=N`: art. Proxies `getCoverArt`, and maps the size to
+  Minstrel's thumbnail sizes.
+- Credentials never appear in any URL a client or renderer sees.
+
+### Settings and console
+
+- `settings.Settings` gains `Subsonic []SubsonicServer{Name, URL, Accounts
+  []SubsonicAccount{ID, User, Secret, LegacyAuth, Folders, Default (none |
+  lan | remote), ReadOnly, Announce}}`; `Announce` is valid only with
+  `ReadOnly`. Secrets live in the existing settings file for
+  now; it must be mode 0600, which needs checking.
+- `auth.Device` gains `Subsonic map[accountID]Grant{Write bool}`.
+- Console:
+  - a "Subsonic servers" section to add, edit and remove servers and
+    accounts, with a test-connection button (ping + extensions) and a
+    status line (last error, track count);
+  - on each paired device, a checklist of accounts with a write tick.
+
+### Security notes
+
+- By default an account is neither announced nor reachable on the LAN
+  directly, and browsing needs a paired device with access to it.
+- The exception is an announced read-only account, which is open to the
+  whole LAN. That is the owner's explicit choice, and it can't write.
+- Streams handed to renderers carry per-device signed, expiring tokens.
+- Remote access goes only through the existing relay (pairing, pinned TLS).
+
+## Phase 2: transcoding pass-through
+
+- Each lossless track gets extra `res` entries next to the original,
+  e.g. `/s/<id>?f=mp3&br=320`, `/s/<id>?f=aac&br=256`, limited to formats the
+  server has configured (from the Phase 0 findings, or probed). Lossy
+  originals get no extra entries.
+- Minstrel's `ResourceSelector` and renderers pick among them; the
+  "Also as" chip already shows the alternatives.
+- **The relay hands mobile-data transcoding to Subsonic.** For bridge
+  origins, the relay passes the `X-Minstrel-Transcode` profile to the bridge
+  instead of starting ffmpeg. The bridge asks Subsonic for
+  `format=aac&maxBitRate=N&estimateContentLength=true`.
+- Seeking a transcoded stream:
+  - use `timeOffset` / `transcodeOffset` if the server supports it;
+  - otherwise fall back to the launchpad's ffmpeg path (which caches) or to
+    the original.
+
+## Phase 3: writable playlists
+
+Prerequisite, worth doing on its own: **a per-device write permission in the
+launchpad.**
+
+- `auth.Device` gains `Write` (default off), set from the console or an
+  invitation.
+- The relay allows only read-only SOAP actions to every origin unless the
+  device has `Write`:
+  - Browse, Search, Get*Capabilities, GetSystemUpdateID
+  - GetProtocolInfo
+  - renderer control isn't relayed today; check this.
+- `/api/info` reports the bit, so the app can hide write actions.
+
+Then the bridge advertises `CreateObject`, `CreateReference` and
+`DestroyObject`. The Playlists container gets `restricted="0"` and
+`upnp:createClass` = `object.container.playlistContainer`.
+
+| UPnP action | Subsonic call |
+|---|---|
+| `CreateObject` (playlistContainer in Playlists) | `createPlaylist name=` |
+| `CreateReference` (track into playlist) | `updatePlaylist songIdToAdd=` |
+| `DestroyObject` (playlist) | `deletePlaylist` |
+| `DestroyObject` (entry `playlist/<id>/<index>`) | `updatePlaylist songIndexToRemove=` |
+| reorder (later, if ever) | `createPlaylist playlistId= songId=...`, a full replace in one request |
+
+- Writes run as the configured Subsonic user, so playlists belong to that
+  account. All paired devices with Write share it. Mapping devices to
+  separate Subsonic users is possible later.
+- App side: #12 (add to server playlist) works unchanged once merged, using
+  the standard actions.
+
+## Phase 4: docs and rollout
+
+- README section and the Unraid template overview.
+- Update the Ideas discussion post. Ship to a few Navidrome users first.
+- App: a clear error when "Add server by address" gets an HTML page.
+  Independent of the bridge; can ship any time.
+
+## Decisions (settled 2026-12-01)
+
+1. **Several servers, several accounts each.** Each account is its own
+   UPnP server.
+2. **Access goes through the launchpad,** checked per device:
+   - a default (none / LAN / remote) per account;
+   - a per-device account checklist;
+   - a write grant.
+
+   A read-only account may optionally be announced on the LAN as a plain
+   DLNA server. See "Accounts and access".
+3. **Folders:** Artists / Albums / Genres / Playlists, plus Composers (the
+   spike confirmed composer contributors).
+4. **Secrets:** in the existing settings file to start.
+
+## Rough effort
+
+| Phase | Effort |
+|---|---|
+| 0 spike | an afternoon to a day |
+| 1 read-only MVP | 1 to 2 weeks, of which UPnP plumbing ~2 days, Subsonic client ~2, tree/DIDL/search ~3, accounts + per-device access + console ~3; optional SSDP announcer +1–2 |
+| 2 transcoding | 2 to 4 days |
+| 3 write permission + playlists | ~1 week |
