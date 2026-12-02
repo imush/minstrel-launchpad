@@ -63,6 +63,7 @@ func (b *Bridge) serveMedia(w http.ResponseWriter, r *http.Request, path string)
 			http.NotFound(w, r)
 		case errors.Is(err, context.Canceled):
 		default:
+			a.health.failed(err)
 			b.Log.Info("subsonic media failed", "account", a.id, "kind", parts[1], "err", err)
 			http.Error(w, "the Subsonic server did not answer", http.StatusBadGateway)
 		}

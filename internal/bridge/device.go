@@ -147,9 +147,13 @@ func (b *Bridge) serveSOAP(w http.ResponseWriter, r *http.Request, a *account, c
 			soapFault(w, errInvalidAction, "invalid action")
 			return
 		}
+		a.health.failed(err)
 		b.Log.Info("subsonic bridge action failed", "account", a.id, "action", call.action, "err", err)
 		soapFault(w, errActionFailed, "the Subsonic server did not answer: "+err.Error())
 		return
+	}
+	if call.action == "Browse" || call.action == "Search" {
+		a.health.worked()
 	}
 	var body strings.Builder
 	fmt.Fprintf(&body, `<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:%sResponse xmlns:u="%s">`, call.action, service)

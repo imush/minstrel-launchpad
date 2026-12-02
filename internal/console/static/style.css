@@ -185,3 +185,19 @@ select.small { font: inherit; font-size: 13px; padding: 2px 4px; }
 .subsonic-server { border-top: 1px solid var(--line, rgba(127,127,127,.25)); padding-top: .75rem; margin-top: .75rem; }
 .subsonic-server h3 { margin: 0; }
 td .inline-check { display: block; }
+
+.subsonic-accounts th { white-space: nowrap; }
+td .status { display: block; }
+td .status.bad { color: var(--error); }
+td .status.ok { color: var(--ok); }
+td .row-actions { margin-top: .25rem; }
+button.help {
+  font: inherit; font-size: .75rem; line-height: 1; width: 1.25rem; height: 1.25rem; padding: 0;
+  margin-left: .25rem; border-radius: 50%; border: 1px solid var(--line); background: transparent;
+  color: inherit; cursor: help; vertical-align: middle;
+}
+.help-pop {
+  position: absolute; z-index: 10; padding: .6rem .75rem; border-radius: 8px;
+  background: var(--card); color: var(--text); border: 1px solid var(--line);
+  box-shadow: 0 4px 16px rgba(0,0,0,.18); font-size: .875rem; font-weight: normal; line-height: 1.4;
+}

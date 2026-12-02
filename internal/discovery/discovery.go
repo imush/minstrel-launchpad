@@ -63,6 +63,7 @@ type Registry struct {
 	manual  []string
 	servers map[string]*Server // by location
 	learned map[string]struct{}
+	skip    func(udn string) bool
 }
 
 // New returns a registry that also tracks the servers whose description
@@ -112,6 +113,25 @@ func (r *Registry) SetManual(manual []string) {
 }
 
 // Refresh asks for a scan now.
+// SetSkip leaves out servers whose UDN skip reports: the launchpad's own,
+// which it lists and guards itself.
+func (r *Registry) SetSkip(skip func(udn string) bool) {
+	r.mu.Lock()
+	r.skip = skip
+	for loc, s := range r.servers {
+		if skip != nil && skip(s.UDN) {
+			delete(r.servers, loc)
+		}
+	}
+	r.mu.Unlock()
+}
+
+func (r *Registry) skipper() func(string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.skip
+}
+
 func (r *Registry) Refresh() {
 	select {
 	case r.refresh <- struct{}{}:
@@ -221,6 +241,9 @@ func (r *Registry) update(ctx context.Context, loc string, maxAge time.Duration,
 		if s == nil {
 			r.log.Debug("not a usable media server", "location", loc, "err", err)
 		}
+		return
+	}
+	if skip := r.skipper(); skip != nil && skip(fresh.UDN) {
 		return
 	}
 	fresh.Manual = manual

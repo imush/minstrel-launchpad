@@ -327,6 +327,12 @@ func serve(args []string) error {
 		}
 		go func() { _ = bsrv.Serve(bln) }()
 		defer bsrv.Close()
+		// Announced accounts are found by DLNA apps directly; the
+		// launchpad's own discovery mustn't list them again as if they were
+		// any server on the network, unguarded.
+		reg.SetSkip(br.Owns)
+		go br.RunSSDP(ctx)
+		go br.RunChecks(ctx)
 		if n := len(br.IDs()); n > 0 {
 			log.Info("subsonic bridge ready", "listen", bln.Addr().String(), "origin", br.Origin(), "accounts", n)
 		}

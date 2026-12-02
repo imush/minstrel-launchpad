@@ -603,7 +603,7 @@ start().catch((x) => { $('gate').hidden = false; $('gate-error').textContent = x
 // ---- Subsonic servers ----
 
 const accessChoices = [
-  ['', 'Only the devices ticked below'],
+  ['', 'Only devices ticked for it'],
   ['lan', 'Every paired device at home'],
   ['remote', 'Every paired device, anywhere'],
 ];
@@ -672,9 +672,19 @@ function serverBlock(s, srv) {
   head.append(remove);
 
   const rows = srv.accounts.map((a) => accountRow(srv, a, err));
-  const table = el('table', { className: 'list' },
-    el('thead', {}, el('tr', {}, ...['Account', 'Who can use it', 'Read-only', 'Announce on the home network', '']
-      .map((h) => el('th', { textContent: h })))),
+  const th = (text, helpText) => el('th', {}, text, helpText ? help(text, helpText) : null);
+  const table = el('table', { className: 'list subsonic-accounts' },
+    el('thead', {}, el('tr', {},
+      th('Account'),
+      th('Who', 'Which paired devices see this account in the app. Devices you tick under Paired devices always '
+        + 'see it; this adds every paired device at home, or every paired device wherever it is.'),
+      th('Read-only', 'Nobody can change playlists through this account, whatever device they use. '
+        + 'Leave it on unless you mean to let people edit playlists from the app.'),
+      th('Announce', 'Also offer this account on your home network as an ordinary DLNA media server. Every DLNA '
+        + 'app and player at home then finds it by itself, paired or not, and can browse and play it, '
+        + 'as with any other media server there. Only read-only accounts can be announced. '
+        + 'Away from home nothing changes: only paired devices get in, through the launchpad.'),
+      th(''))),
     el('tbody', {}, ...rows));
   table.hidden = rows.length === 0;
 
@@ -757,13 +767,62 @@ function accountRow(srv, a, err) {
   });
 
   const nameTd = cell(a.shown, null, 'user ' + a.user);
-  nameTd.append(' ', test, ' ', pw, result);
+  nameTd.append(statusLine(a), el('div', { className: 'row-actions' }, test, ' ', pw, result));
   tr.append(nameTd,
     el('td', { className: 'small' }, who),
     el('td', {}, ro),
     el('td', {}, ann),
     el('td', { className: 'action' }, remove));
   return tr;
+}
+
+// A small "?" that shows an explanation when tapped or hovered, for
+// headers too narrow to say it themselves. Tapping works on phones, where
+// a title tooltip never appears.
+function help(topic, text) {
+  const b = el('button', { type: 'button', className: 'help', textContent: '?', title: text });
+  b.setAttribute('aria-label', 'About ' + topic);
+  b.setAttribute('aria-expanded', 'false');
+  b.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const open = document.querySelector('.help-pop');
+    const mine = open && open.dataset.for === topic;
+    closeHelp();
+    if (mine) return;
+    const pop = el('div', { className: 'help-pop', role: 'note', textContent: text });
+    pop.dataset.for = topic;
+    document.body.append(pop);
+    const r = b.getBoundingClientRect();
+    const w = Math.min(320, window.innerWidth - 32);
+    pop.style.width = w + 'px';
+    pop.style.left = Math.max(16, Math.min(r.left + window.scrollX - w / 2, window.scrollX + window.innerWidth - w - 16)) + 'px';
+    pop.style.top = (r.bottom + window.scrollY + 6) + 'px';
+    b.setAttribute('aria-expanded', 'true');
+  });
+  return b;
+}
+
+function closeHelp() {
+  document.querySelector('.help-pop')?.remove();
+  for (const b of document.querySelectorAll('.help[aria-expanded="true"]')) b.setAttribute('aria-expanded', 'false');
+}
+document.addEventListener('click', closeHelp);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeHelp(); });
+
+// How the account's server answered last: shown under the account's name.
+function statusLine(a) {
+  const st = a.status;
+  if (!st) return el('span', { className: 'secondary status' });
+  if (!st.at) return el('span', { className: 'secondary status', textContent: 'Checking…' });
+  if (!st.ok) {
+    return el('span', { className: 'secondary status bad', textContent: 'Not working: ' + st.error + ' (' + ago(st.at) + ')' });
+  }
+  const parts = ['Working'];
+  if (st.server) parts.push(st.server);
+  if (st.songs) parts.push(st.songs.toLocaleString() + ' tracks');
+  if (st.scanning) parts.push('scanning its library');
+  if (a.announce) parts.push('announced at home');
+  return el('span', { className: 'secondary status ok', textContent: parts.join(' · ') });
 }
 
 // Which Subsonic accounts a paired device was given, beyond those open to

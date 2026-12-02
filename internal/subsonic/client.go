@@ -643,3 +643,20 @@ func (c *Client) AlbumsByGenre(ctx context.Context, genre string, offset, size i
 	err := c.call(ctx, "getAlbumList2", p, &out)
 	return out.L.Album, err
 }
+
+// ScanStatus is the server's library scan state. Navidrome reports the
+// whole library's song count; other servers may report only the files of
+// the scan under way, or nothing.
+type ScanStatus struct {
+	Scanning bool `json:"scanning"`
+	Count    int  `json:"count"`
+}
+
+// ScanStatus asks whether the library is being scanned, and how big it is.
+func (c *Client) ScanStatus(ctx context.Context) (ScanStatus, error) {
+	var out struct {
+		S ScanStatus `json:"scanStatus"`
+	}
+	err := c.call(ctx, "getScanStatus", nil, &out)
+	return out.S, err
+}

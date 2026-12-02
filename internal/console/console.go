@@ -332,7 +332,7 @@ func (c *Console) state(w http.ResponseWriter, r *http.Request) {
 		"serversLocked":   c.ServersLocked,
 		"servers":         servers,
 		"devices":         devices,
-		"subsonic":        subsonicViews(set.Subsonic),
+		"subsonic":        c.subsonicState(set.Subsonic),
 		"bridge":          c.Bridge != nil,
 		"invitations":     invitations,
 	})

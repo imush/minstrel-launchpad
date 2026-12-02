@@ -65,6 +65,9 @@ type Bridge struct {
 	secret []byte // HMAC key for tokens, and the relay's header value
 	header string
 
+	changed chan struct{} // nudges the SSDP announcer after Set
+	recheck chan struct{} // nudges the status checks after Set
+
 	mu       sync.RWMutex
 	origin   string // host:port the bridge is reached at, for URLs
 	accounts map[string]*account
@@ -83,6 +86,8 @@ func New(log *slog.Logger, device func(string) (auth.Device, bool)) *Bridge {
 		secret:   key,
 		header:   hex.EncodeToString(sum[:]),
 		accounts: map[string]*account{},
+		changed:  make(chan struct{}, 1),
+		recheck:  make(chan struct{}, 1),
 	}
 }
 
@@ -145,6 +150,26 @@ func (b *Bridge) Set(servers []settings.SubsonicServer) {
 		}
 	}
 	b.accounts, b.order = next, order
+	for _, ch := range []chan struct{}{b.changed, b.recheck} {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// Owns reports whether a UPnP UDN is one of the bridge's accounts, so
+// discovery doesn't list an announced account a second time as if it were
+// some other server on the network.
+func (b *Bridge) Owns(udn string) bool {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	for _, a := range b.accounts {
+		if a.udn == udn {
+			return true
+		}
+	}
+	return false
 }
 
 func (b *Bridge) account(id string) (*account, bool) {
@@ -337,6 +362,7 @@ type account struct {
 	udn    string
 	log    *slog.Logger
 	cache  *cache
+	health health
 }
 
 func newAccount(s settings.SubsonicServer, a settings.SubsonicAccount, hc *http.Client, log *slog.Logger) (*account, error) {

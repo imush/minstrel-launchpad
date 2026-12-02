@@ -351,3 +351,31 @@ func TestUDNStable(t *testing.T) {
 		t.Error("different users share a UDN")
 	}
 }
+
+func TestAnnouncedAndOwns(t *testing.T) {
+	f := newFixture(t,
+		settings.SubsonicAccount{ID: "pub", ReadOnly: true, Announce: true},
+		settings.SubsonicAccount{ID: "rw", Announce: true},
+		settings.SubsonicAccount{ID: "quiet", ReadOnly: true},
+	)
+	got := f.b.announcedNow()
+	if len(got) != 1 || got[0].path != "/d/pub/description.xml" {
+		t.Fatalf("announced: %+v", got)
+	}
+	for _, s := range f.b.Servers() {
+		if !f.b.Owns(s.UDN) {
+			t.Errorf("doesn't own %s", s.UDN)
+		}
+	}
+	if f.b.Owns("uuid:someone-else") {
+		t.Error("owns a stranger")
+	}
+	gone, added := diff(got, nil)
+	if len(gone) != 1 || len(added) != 0 {
+		t.Errorf("diff: %v %v", gone, added)
+	}
+	// Five notification types for a MediaServer with its two services.
+	if n := len(got[0].types()); n != 5 {
+		t.Errorf("types: %d", n)
+	}
+}

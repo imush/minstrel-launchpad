@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/imush/minstrel-launchpad/internal/bridge"
 	"github.com/imush/minstrel-launchpad/internal/lan"
 	"github.com/imush/minstrel-launchpad/internal/settings"
 	"github.com/imush/minstrel-launchpad/internal/subsonic"
@@ -39,6 +40,26 @@ type accountView struct {
 	Announce    bool            `json:"announce"`
 	// Shown is the name apps see.
 	Shown string `json:"shown"`
+	// Status is how the server answered last; nil when the bridge is off.
+	Status *bridge.Status `json:"status,omitempty"`
+}
+
+// subsonicState is the servers for the page, with each account's status
+// from the bridge when it runs.
+func (c *Console) subsonicState(servers []settings.SubsonicServer) []subsonicView {
+	views := subsonicViews(servers)
+	if c.Bridge == nil {
+		return views
+	}
+	st := c.Bridge.Statuses()
+	for i := range views {
+		for j := range views[i].Accounts {
+			if s, ok := st[views[i].Accounts[j].ID]; ok {
+				views[i].Accounts[j].Status = &s
+			}
+		}
+	}
+	return views
 }
 
 func subsonicViews(servers []settings.SubsonicServer) []subsonicView {
