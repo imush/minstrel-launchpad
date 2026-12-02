@@ -164,9 +164,46 @@
 
     <section class="card">
       <h2>Paired devices</h2>
-      <table class="list"><thead><tr><th>Device</th><th>Access</th><th>Video</th><th>Paired</th><th>Last access</th><th>From</th><th></th></tr></thead>
+      <table class="list"><thead><tr><th>Device</th><th>Access</th><th>Video</th><th id="devices-subsonic-head" hidden>Subsonic</th><th>Paired</th><th>Last access</th><th>From</th><th></th></tr></thead>
         <tbody id="devices"></tbody></table>
       <p class="muted small empty" id="no-devices">No devices yet.</p>
+    </section>
+
+    <section class="card" id="subsonic-card">
+      <h2>Subsonic servers</h2>
+      <p class="muted">Navidrome, Gonic, Airsonic and other servers that speak the Subsonic API. Each account you add
+        appears in the app as its own media server, with Artists, Albums, Composers, Genres and Playlists.
+        Passwords stay on the launchpad; the app never sees them.</p>
+      <p class="note" id="bridge-off" hidden>The Subsonic bridge is turned off (<code>-bridge off</code> /
+        <code>LAUNCHPAD_BRIDGE=off</code>). Accounts can be set up, but won't be served until it's on.</p>
+      <div id="subsonic-list"></div>
+      <p class="muted small empty" id="no-subsonic">None yet.</p>
+      <details id="subsonic-add">
+        <summary>Add a Subsonic server</summary>
+        <form id="subsonic-form" class="grid">
+          <label>Address
+            <input id="ss-url" required spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="http://192.168.1.5:4533">
+          </label>
+          <label>Name <span class="muted">(optional)</span>
+            <input id="ss-name" maxlength="40" autocomplete="off" placeholder="Navidrome">
+          </label>
+          <label>User
+            <input id="ss-user" required autocomplete="off" spellcheck="false" autocapitalize="off">
+          </label>
+          <label>Password
+            <input id="ss-password" type="password" required autocomplete="new-password">
+          </label>
+          <div class="row">
+            <button type="submit">Add</button>
+            <button type="button" id="ss-test" class="ghost">Test</button>
+            <span class="error" id="ss-error" role="alert"></span>
+          </div>
+          <p class="muted small" id="ss-result" role="status"></p>
+        </form>
+      </details>
+      <p class="muted small">Who can use an account: devices you tick under <b>Paired devices</b>, plus, if you choose,
+        every paired device at home or everywhere. <b>Announce on the home network</b> also shows a read-only account
+        to every DLNA app and player at home, paired or not, like any media server.</p>
     </section>
 
     <section class="card">

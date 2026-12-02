@@ -29,6 +29,7 @@ import (
 	"github.com/skip2/go-qrcode"
 
 	"github.com/imush/minstrel-launchpad/internal/auth"
+	"github.com/imush/minstrel-launchpad/internal/bridge"
 	"github.com/imush/minstrel-launchpad/internal/discovery"
 	"github.com/imush/minstrel-launchpad/internal/lan"
 	"github.com/imush/minstrel-launchpad/internal/satellite"
@@ -89,6 +90,8 @@ type Console struct {
 
 	// Satellite runs the link to a minstrel-satellite.
 	Satellite *satellite.Manager
+	// Bridge serves the Subsonic accounts; nil when turned off.
+	Bridge *bridge.Bridge
 
 	// Set by flags or environment: shown, but not editable here.
 	NameLocked, PublicLocked, ServersLocked, SatelliteLocked bool
@@ -115,6 +118,8 @@ func (c *Console) Handler() http.Handler {
 	c.mux.HandleFunc("DELETE /api/invitations/{id}", c.authed(c.cancel))
 	c.mux.HandleFunc("DELETE /api/devices/{id}", c.authed(c.revoke))
 	c.mux.HandleFunc("PUT /api/devices/{id}", c.authed(c.updateDevice))
+	c.mux.HandleFunc("PUT /api/subsonic", c.authed(c.saveSubsonic))
+	c.mux.HandleFunc("POST /api/subsonic/test", c.authed(c.testSubsonic))
 	return http.HandlerFunc(c.serve)
 }
 
@@ -327,6 +332,8 @@ func (c *Console) state(w http.ResponseWriter, r *http.Request) {
 		"serversLocked":   c.ServersLocked,
 		"servers":         servers,
 		"devices":         devices,
+		"subsonic":        subsonicViews(set.Subsonic),
+		"bridge":          c.Bridge != nil,
 		"invitations":     invitations,
 	})
 }
@@ -500,6 +507,8 @@ func (c *Console) updateDevice(w http.ResponseWriter, r *http.Request) {
 		Label     *string
 		Video     *string
 		Recursive bool
+		// Subsonic replaces the accounts given to the device.
+		Subsonic *map[string]auth.SubsonicGrant
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -521,6 +530,11 @@ func (c *Console) updateDevice(w http.ResponseWriter, r *http.Request) {
 		if ok, err = c.Store.SetVideoFor(id, auth.VideoReach(*req.Video), "", req.Recursive); ok && err == nil {
 			c.Log.Info("device video changed on the console",
 				"id", id, "video", *req.Video, "recursive", req.Recursive)
+		}
+	}
+	if ok && err == nil && req.Subsonic != nil {
+		if ok, err = c.Store.SetSubsonic(id, *req.Subsonic); ok && err == nil {
+			c.Log.Info("device subsonic accounts changed on the console", "id", id, "accounts", len(*req.Subsonic))
 		}
 	}
 	respond(w, ok, err)

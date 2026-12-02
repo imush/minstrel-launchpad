@@ -323,6 +323,7 @@ function render(s) {
       nameCell(s, d),
       accessCell(d),
       videoCell(s, d),
+      ...(subsonicAccounts(s).length ? [subsonicCell(s, d)] : []),
       cell(dateFmt.format(new Date(d.created)), 'Paired'),
       cell(ago(d.lastSeen), 'Last access', d.lastSeen ? timeFmt.format(new Date(d.lastSeen)) : ''),
       cell(d.lastAddr || '—', 'From', from),
@@ -336,6 +337,8 @@ function render(s) {
     return tr;
   }));
 
+  $('devices-subsonic-head').hidden = subsonicAccounts(s).length === 0;
+  renderSubsonic(s);
   renderTranscoding(s.transcode || {});
 
   fill('servers', 'no-servers', s.servers.map((srv) => {
@@ -596,3 +599,214 @@ $('copy').addEventListener('click', async (e) => {
 setInterval(() => { if (!$('console').hidden && !document.hidden) load().catch(() => {}); }, 30000);
 
 start().catch((x) => { $('gate').hidden = false; $('gate-error').textContent = x.message; });
+
+// ---- Subsonic servers ----
+
+const accessChoices = [
+  ['', 'Only the devices ticked below'],
+  ['lan', 'Every paired device at home'],
+  ['remote', 'Every paired device, anywhere'],
+];
+
+// Every account with its server, in order.
+function subsonicAccounts(s) {
+  return (s.subsonic || []).flatMap((srv) => srv.accounts.map((a) => ({ srv, a })));
+}
+
+// The whole list as the API takes it. Passwords are never sent back to the
+// page; an account sent without one keeps the stored one.
+function subsonicPayload(s, change) {
+  const servers = (s.subsonic || []).map((srv) => ({
+    id: srv.id, name: srv.name, url: srv.url,
+    accounts: srv.accounts.map((a) => ({
+      id: a.id, name: a.name || '', user: a.user, password: '',
+      legacyAuth: !!a.legacyAuth, default: a.default || '', readOnly: !!a.readOnly, announce: !!a.announce,
+    })),
+  }));
+  change(servers);
+  return { servers };
+}
+
+async function saveSubsonic(change, errorEl) {
+  if (errorEl) errorEl.textContent = '';
+  try {
+    render(await api('PUT', 'subsonic', subsonicPayload(state, change)));
+    return true;
+  } catch (x) {
+    (errorEl || $('ss-error')).textContent = x.message;
+    return false;
+  }
+}
+
+function testResult(r) {
+  if (!r.ok) return 'Failed: ' + r.error;
+  const what = [r.type, r.serverVersion].filter(Boolean).join(' ');
+  return 'Works' + (what ? ': ' + what : '') + (r.openSubsonic ? ' (OpenSubsonic)' : '') + '.';
+}
+
+function el(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  Object.assign(e, props || {});
+  e.append(...kids.filter((k) => k !== null && k !== undefined));
+  return e;
+}
+
+function renderSubsonic(s) {
+  $('bridge-off').hidden = s.bridge !== false;
+  const list = $('subsonic-list');
+  const servers = s.subsonic || [];
+  $('no-subsonic').hidden = servers.length > 0;
+  list.replaceChildren(...servers.map((srv) => serverBlock(s, srv)));
+}
+
+function serverBlock(s, srv) {
+  const err = el('span', { className: 'error', role: 'alert' });
+  const head = el('div', { className: 'bar' },
+    el('h3', {}, srv.name, ' ', el('span', { className: 'muted small' }, srv.url)));
+  const remove = el('button', { className: 'danger small', textContent: 'Remove server' });
+  remove.addEventListener('click', async () => {
+    if (!confirmInline(remove, 'Remove ' + srv.name + '?')) return;
+    remove.disabled = true;
+    await saveSubsonic((list) => list.splice(list.findIndex((x) => x.id === srv.id), 1), err);
+  });
+  head.append(remove);
+
+  const rows = srv.accounts.map((a) => accountRow(srv, a, err));
+  const table = el('table', { className: 'list' },
+    el('thead', {}, el('tr', {}, ...['Account', 'Who can use it', 'Read-only', 'Announce on the home network', '']
+      .map((h) => el('th', { textContent: h })))),
+    el('tbody', {}, ...rows));
+  table.hidden = rows.length === 0;
+
+  // Another login on the same server: its own media server in the app.
+  const add = el('details', {}, el('summary', { textContent: 'Add an account on ' + srv.name }));
+  const user = el('input', { required: true, autocomplete: 'off', spellcheck: false, autocapitalize: 'off' });
+  const pass = el('input', { type: 'password', required: true, autocomplete: 'new-password' });
+  const name = el('input', { maxLength: 40, autocomplete: 'off', placeholder: srv.name + ' (user)' });
+  const form = el('form', { className: 'grid' },
+    el('label', {}, 'User', user), el('label', {}, 'Password', pass),
+    el('label', {}, 'Shown as ', el('span', { className: 'muted', textContent: '(optional)' }), name),
+    el('div', { className: 'row' }, el('button', { type: 'submit', textContent: 'Add account' })));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    await saveSubsonic((list) => list.find((x) => x.id === srv.id).accounts.push({
+      id: '', name: name.value.trim(), user: user.value.trim(), password: pass.value,
+      default: '', readOnly: true, announce: false,
+    }), err);
+  });
+  add.append(form);
+
+  const block = el('div', { className: 'subsonic-server' }, head);
+  if (srv.warning) block.append(el('p', { className: 'note small', textContent: srv.warning }));
+  block.append(table, add, err);
+  return block;
+}
+
+function accountRow(srv, a, err) {
+  const tr = document.createElement('tr');
+  const update = (fn) => saveSubsonic((list) => fn(list.find((x) => x.id === srv.id).accounts.find((x) => x.id === a.id)), err);
+
+  const who = el('select', { className: 'small' });
+  who.setAttribute('aria-label', 'Who can use ' + a.shown);
+  for (const [value, text] of accessChoices) {
+    // Announced accounts are open at home anyway; "only ticked" can't apply.
+    if (value === '' && a.announce) continue;
+    who.append(el('option', { value, textContent: text, selected: (a.default || '') === value }));
+  }
+  if (a.announce && !a.default) who.value = 'lan';
+  who.addEventListener('change', () => update((x) => { x.default = who.value; }));
+
+  const ro = el('input', { type: 'checkbox', checked: !!a.readOnly });
+  ro.setAttribute('aria-label', a.shown + ' is read-only');
+  ro.addEventListener('change', () => update((x) => { x.readOnly = ro.checked; if (!ro.checked) x.announce = false; }));
+
+  const ann = el('input', { type: 'checkbox', checked: !!a.announce, disabled: !a.readOnly });
+  ann.setAttribute('aria-label', 'Announce ' + a.shown + ' on the home network');
+  ann.title = a.readOnly ? 'Every DLNA app and player at home sees this account, paired or not'
+    : 'Only read-only accounts can be announced';
+  ann.addEventListener('change', () => update((x) => { x.announce = ann.checked; }));
+
+  const result = el('span', { className: 'secondary' });
+  const test = el('button', { className: 'ghost small', textContent: 'Test' });
+  test.addEventListener('click', async () => {
+    test.disabled = true;
+    result.textContent = 'Testing…';
+    try {
+      result.textContent = testResult(await api('POST', 'subsonic/test', { url: srv.url, user: a.user, account: a.id, legacyAuth: !!a.legacyAuth }));
+    } catch (x) { result.textContent = x.message; }
+    test.disabled = false;
+  });
+  const pw = el('button', { className: 'ghost small', textContent: 'Change password' });
+  pw.addEventListener('click', () => {
+    const input = el('input', { type: 'password', autocomplete: 'new-password', placeholder: 'New password' });
+    input.addEventListener('keydown', async (e) => {
+      if (e.key === 'Escape') load();
+      if (e.key === 'Enter' && input.value) await update((x) => { x.password = input.value; });
+    });
+    pw.replaceWith(input);
+    input.focus();
+  });
+  const remove = el('button', { className: 'danger small', textContent: 'Remove' });
+  remove.addEventListener('click', async () => {
+    if (!confirmInline(remove, 'Remove?')) return;
+    remove.disabled = true;
+    await saveSubsonic((list) => {
+      const accs = list.find((x) => x.id === srv.id).accounts;
+      accs.splice(accs.findIndex((x) => x.id === a.id), 1);
+    }, err);
+  });
+
+  const nameTd = cell(a.shown, null, 'user ' + a.user);
+  nameTd.append(' ', test, ' ', pw, result);
+  tr.append(nameTd,
+    el('td', { className: 'small' }, who),
+    el('td', {}, ro),
+    el('td', {}, ann),
+    el('td', { className: 'action' }, remove));
+  return tr;
+}
+
+// Which Subsonic accounts a paired device was given, beyond those open to
+// every device.
+function subsonicCell(s, d) {
+  const td = cell('', 'Subsonic');
+  const grants = d.subsonic || {};
+  for (const { a } of subsonicAccounts(s)) {
+    const box = el('input', { type: 'checkbox', checked: a.id in grants });
+    const open = a.default === 'remote' ? 'everyone' : (a.default === 'lan' || a.announce) ? 'everyone at home' : '';
+    const label = el('label', { className: 'inline-check secondary' }, box, ' ' + a.shown + (open ? ' (also ' + open + ')' : ''));
+    box.addEventListener('change', async () => {
+      box.disabled = true;
+      const next = { ...grants };
+      if (box.checked) next[a.id] = grants[a.id] || {};
+      else delete next[a.id];
+      await api('PUT', 'devices/' + d.id, { subsonic: next }).catch(alertError);
+      load();
+    });
+    td.append(label);
+  }
+  return td;
+}
+
+$('subsonic-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const ok = await saveSubsonic((list) => list.push({
+    id: '', name: $('ss-name').value.trim(), url: $('ss-url').value.trim(),
+    accounts: [{ id: '', name: '', user: $('ss-user').value.trim(), password: $('ss-password').value,
+      default: '', readOnly: true, announce: false }],
+  }), $('ss-error'));
+  if (ok) {
+    for (const id of ['ss-url', 'ss-name', 'ss-user', 'ss-password']) $(id).value = '';
+    $('ss-result').textContent = '';
+    $('subsonic-add').open = false;
+  }
+});
+
+$('ss-test').addEventListener('click', async () => {
+  $('ss-result').textContent = 'Testing…';
+  try {
+    $('ss-result').textContent = testResult(await api('POST', 'subsonic/test', {
+      url: $('ss-url').value, user: $('ss-user').value, password: $('ss-password').value,
+    }));
+  } catch (x) { $('ss-result').textContent = x.message; }
+});

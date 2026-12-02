@@ -29,6 +29,7 @@ import (
 	"github.com/skip2/go-qrcode"
 
 	"github.com/imush/minstrel-launchpad/internal/auth"
+	"github.com/imush/minstrel-launchpad/internal/bridge"
 	"github.com/imush/minstrel-launchpad/internal/certs"
 	"github.com/imush/minstrel-launchpad/internal/console"
 	"github.com/imush/minstrel-launchpad/internal/discovery"
@@ -226,6 +227,9 @@ func serve(args []string) error {
 		"most conversions at once; past that the original is sent (LAUNCHPAD_TRANSCODE_JOBS)")
 	tcCache := fs.Int("transcode-cache", envInt("LAUNCHPAD_TRANSCODE_CACHE", 1024),
 		"MB of converted tracks to keep for replays and seeking; 0 keeps none (LAUNCHPAD_TRANSCODE_CACHE)")
+	bridgeAddr := fs.String("bridge", env("LAUNCHPAD_BRIDGE", ":7445"),
+		"address for the Subsonic bridge, which serves Subsonic accounts set on the console\n"+
+			"as UPnP servers; home network only; \"off\" to disable (LAUNCHPAD_BRIDGE)")
 	verbose := fs.Bool("v", env("LAUNCHPAD_DEBUG", "") != "", "debug logging (LAUNCHPAD_DEBUG)")
 	_ = fs.Parse(args)
 
@@ -305,7 +309,30 @@ func serve(args []string) error {
 		}
 		log.Info("compression available", "ffmpeg", t.Path(), "version", t.Version(), "jobs", t.Jobs())
 	}
+	var br *bridge.Bridge
+	if *bridgeAddr != "off" {
+		bln, err := net.Listen("tcp", *bridgeAddr)
+		if err != nil {
+			return fmt.Errorf("-bridge: %w", err)
+		}
+		br = bridge.New(log, store.Device)
+		br.Set(set.Subsonic)
+		br.SetOrigin(bridge.OriginFor(bln))
+		bsrv := &http.Server{
+			Handler:           br,
+			ReadHeaderTimeout: 10 * time.Second,
+			IdleTimeout:       2 * time.Minute,
+			MaxHeaderBytes:    64 << 10,
+			ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelDebug),
+		}
+		go func() { _ = bsrv.Serve(bln) }()
+		defer bsrv.Close()
+		if n := len(br.IDs()); n > 0 {
+			log.Info("subsonic bridge ready", "listen", bln.Addr().String(), "origin", br.Origin(), "accounts", n)
+		}
+	}
 	h := &server.Handler{
+		Bridge:     br,
 		Transcoder: tc,
 		Version:    version,
 		Pairing:    pairing,
@@ -387,6 +414,7 @@ func serve(args []string) error {
 			Pairing:   pairing, Store: store, Registry: reg, Settings: setFile,
 			Access: access, Limiter: limiter, Log: log,
 			Satellite:  sat,
+			Bridge:     br,
 			NameLocked: nameLocked, PublicLocked: publicLocked, ServersLocked: serversLocked,
 			SatelliteLocked: satelliteLocked, TLS: *consoleTLS,
 		}

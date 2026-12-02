@@ -1,7 +1,7 @@
 # Subsonic bridge: design plan
 
-Status: proposal, 2026-12-01. Phase 0 spike done (findings below);
-decisions settled. Nothing built in the launchpad yet.
+Status: 2026-12-01. Phase 0 spike done (findings below); decisions settled.
+Phase 1 core is built on branch `subsonic-bridge` (see "Phase 1 status").
 
 ## Goal
 
@@ -71,9 +71,16 @@ The launchpad has no announcer today, so it is new code. It is small, and
 it is the only part that can slip to just after the MVP.
 
 Renderers still have to fetch streams. Stream and art URLs in DIDL point at
-the launchpad's relay with a short-lived, per-device signed token in the
-path, so a renderer can fetch the stream without being paired. Each token
-covers one object and expires.
+the bridge's LAN address, with a signed token in the path, so a renderer can
+fetch the stream without being paired. The app reaches the same URLs
+through the relay, which rewrites them.
+
+- The token names the account and the device that browsed, and expires after
+  7 days.
+- Every use re-checks that the device is still paired and may still use the
+  account.
+- Tokens for announced accounts carry no device. They stay valid only while
+  the account is announced.
 
 ## Deployment shapes
 
@@ -225,6 +232,61 @@ What it answers:
 
 Output: a short findings note. If upmpdcli works, document it as the
 interim route.
+
+## Phase 1 status (2026-12-01)
+
+**Built** on branch `subsonic-bridge`:
+
+- **`internal/subsonic`:** a client with token or legacy auth and the read
+  calls. Credentials are redacted from errors and stripped on cross-host
+  redirects.
+- **`internal/bridge`:**
+  - one UPnP MediaServer per account under `/d/<account>/`: description,
+    SCPDs, Browse, Search, capabilities and ConnectionManager;
+  - the tree: Artists, Albums (7 views), Composers, Genres and Playlists;
+  - track DIDL carries composer, conductor and album-artist roles;
+  - stream and art proxies under `/m/<token>/`, forwarding Range;
+  - search maps to search3, and composer-only searches are filtered by
+    credits.
+- **Composers come from song credits.** The bridge reads every song once
+  (search3 with an empty query, in pages of 500) and caches the result for
+  30 minutes. On the spike library that is 228 composers in about 4 s,
+  matching Navidrome's own count.
+- **Relay:**
+  - checks each device against the account (grant, default access, route);
+  - adds the secret and device headers for the bridge, and strips copies a
+    client sent;
+  - `/api/info` lists only the accounts the device may use from where it is.
+- **Settings and auth:** the settings file gains `Subsonic` servers and
+  accounts (mode 0600, checked). `auth.Device` gains `Subsonic` grants.
+- **Console:**
+  - a Subsonic servers section: add a server or account, test the login,
+    choose who can use each account, the read-only and announce ticks,
+    change a password, remove;
+  - a per-device account checklist;
+  - passwords are never sent to the page.
+- **`-bridge`** sets the listen address (default `:7445`; `off` disables it).
+- **Tests:** bridge gate, access, tokens, browse, stream ranges, composer
+  filtering and search. Relay tests cover the header-forging cases and the
+  per-device server list.
+- **Checked end to end** against the spike Navidrome: a launchpad on the
+  Mac, a paired test device, browsing, play with ranges, art, a
+  renderer-style direct fetch, and the console in Chrome.
+
+**Not yet done:**
+
+- the SSDP announcer: "announced" accounts are reachable on the LAN but not
+  advertised;
+- a console status line per account (last error, track count);
+- a music-folder choice;
+- a test with the real app on a phone.
+
+**Later, Navidrome-only:** Navidrome's native (web UI) API lists composers
+directly (`/api/artist?role=composer`) and filters albums by role and by
+configurable tags, including user-added ones. That would allow faster
+Composers and MinimServer-style tag browsing. It is undocumented and
+Navidrome-specific, so it would only be an optional fast path, used when the
+server reports type `navidrome`.
 
 ## Phase 1: read-only bridge (MVP)
 

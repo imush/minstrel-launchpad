@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -118,6 +119,16 @@ type Device struct {
 	Created   time.Time  `json:"created"`
 	LastSeen  time.Time  `json:"lastSeen,omitzero"`
 	LastAddr  string     `json:"lastAddr,omitempty"` // IP it last connected from
+	// Subsonic are the Subsonic accounts given to this device on the
+	// console, by account id, beyond those open to every device.
+	Subsonic map[string]SubsonicGrant `json:"subsonic,omitempty"`
+}
+
+// SubsonicGrant is what a device may do with a Subsonic account it was
+// given. Browsing and playing come with the grant itself.
+type SubsonicGrant struct {
+	// Write allows playlist changes, on accounts that aren't read-only.
+	Write bool `json:"write,omitempty"`
 }
 
 // Invitation is a pairing code not yet used.
@@ -312,6 +323,39 @@ func (s *Store) Devices() []Device {
 		out[i] = *d
 	}
 	return out
+}
+
+// Device returns the device with id.
+func (s *Store) Device(id string) (Device, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, d := range s.devices {
+		if d.ID == id {
+			return *d, true
+		}
+	}
+	return Device{}, false
+}
+
+// SetSubsonic replaces the Subsonic accounts given to a device, reporting
+// whether there was one.
+func (s *Store) SetSubsonic(id string, grants map[string]SubsonicGrant) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := slices.IndexFunc(s.devices, func(d *Device) bool { return d.ID == id })
+	if i < 0 {
+		return false, nil
+	}
+	if len(grants) == 0 {
+		grants = nil
+	}
+	was := s.devices[i].Subsonic
+	s.devices[i].Subsonic = maps.Clone(grants)
+	if err := s.save(); err != nil {
+		s.devices[i].Subsonic = was
+		return false, err
+	}
+	return true, nil
 }
 
 // Revoke removes the device with id, reporting whether there was one.

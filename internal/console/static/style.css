@@ -181,3 +181,7 @@ select.small { font: inherit; font-size: 13px; padding: 2px 4px; }
 /* The form rule above stretches inputs to full width, which for a
    checkbox means a wide box with the control centred in it. */
 .list .inline-check input { width: auto; display: inline-block; margin: 0 5px 0 0; vertical-align: -2px; }
+
+.subsonic-server { border-top: 1px solid var(--line, rgba(127,127,127,.25)); padding-top: .75rem; margin-top: .75rem; }
+.subsonic-server h3 { margin: 0; }
+td .inline-check { display: block; }
