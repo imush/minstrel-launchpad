@@ -42,6 +42,8 @@ const maxRewrite = 32 << 20
 const (
 	errUnknownServer = "unknown-server"
 	errUnreachable   = "server-unreachable"
+	// errWriteNotAllowed: the device may only read from media servers.
+	errWriteNotAllowed = "write-not-allowed"
 )
 
 // Registry is the view of discovery the handler needs.
@@ -219,6 +221,9 @@ func (h *Handler) info(w http.ResponseWriter, r *http.Request, dev auth.Device) 
 		// rather than offering a film and failing after the tap.
 		"device": map[string]any{
 			"id": dev.ID, "name": dev.Name, "share": dev.Share, "video": string(dev.Video),
+			// "write": the relay passes changes (playlist edits) to media
+			// servers. Subsonic accounts are checked per account instead.
+			"write": dev.Write,
 		},
 		"servers": servers,
 		// What the app may ask for in X-Minstrel-Transcode; none without ffmpeg.
@@ -255,6 +260,14 @@ func (h *Handler) relay(w http.ResponseWriter, r *http.Request, dev auth.Device)
 			return
 		}
 		toBridge = !media
+	}
+	// Other servers: only reading gets through unless the device may write.
+	if !toBridge && !dev.Write {
+		if refused, why := readOnlyRefusal(r); refused {
+			h.Log.Info("relay refused a change", "device", dev.ID, "server", origin, "why", why)
+			refuseWrite(w, r)
+			return
+		}
 	}
 	base := baseURL(r)
 	keep := func(hp string) bool { return h.allowed(hp) || h.Registry.Learn(hp, origin) }

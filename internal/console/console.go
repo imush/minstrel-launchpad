@@ -511,6 +511,7 @@ func (c *Console) revoke(w http.ResponseWriter, r *http.Request) {
 func (c *Console) updateDevice(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Share     *bool
+		Write     *bool
 		Label     *string
 		Video     *string
 		Recursive bool
@@ -525,6 +526,11 @@ func (c *Console) updateDevice(w http.ResponseWriter, r *http.Request) {
 	if req.Share != nil {
 		if ok, err = c.Store.SetShare(id, *req.Share); ok && err == nil {
 			c.Log.Info("device access changed on the console", "id", id, "share", *req.Share)
+		}
+	}
+	if ok && err == nil && req.Write != nil {
+		if ok, err = c.Store.SetWrite(id, *req.Write); ok && err == nil {
+			c.Log.Info("device write access changed on the console", "id", id, "write", *req.Write)
 		}
 	}
 	if ok && err == nil && req.Label != nil {
