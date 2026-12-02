@@ -310,23 +310,21 @@ func serve(args []string) error {
 		log.Info("compression available", "ffmpeg", t.Path(), "version", t.Version(), "jobs", t.Jobs())
 	}
 	var br *bridge.Bridge
+	var bridgeLn *bridge.Listener
+	// A port given explicitly wins; otherwise the console's, else the default.
+	bridgeLocked := os.Getenv("LAUNCHPAD_BRIDGE") != ""
+	fs.Visit(func(f *flag.Flag) { bridgeLocked = bridgeLocked || f.Name == "bridge" })
+	if !bridgeLocked && set.BridgePort > 0 {
+		*bridgeAddr = ":" + strconv.Itoa(set.BridgePort)
+	}
 	if *bridgeAddr != "off" {
-		bln, err := net.Listen("tcp", *bridgeAddr)
-		if err != nil {
-			return fmt.Errorf("-bridge: %w", err)
-		}
 		br = bridge.New(log, store.Device)
 		br.Set(set.Subsonic)
-		br.SetOrigin(bridge.OriginFor(bln))
-		bsrv := &http.Server{
-			Handler:           br,
-			ReadHeaderTimeout: 10 * time.Second,
-			IdleTimeout:       2 * time.Minute,
-			MaxHeaderBytes:    64 << 10,
-			ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelDebug),
+		bridgeLn = bridge.NewListener(br)
+		if err := bridgeLn.Listen(*bridgeAddr); err != nil {
+			return fmt.Errorf("-bridge: %w", err)
 		}
-		go func() { _ = bsrv.Serve(bln) }()
-		defer bsrv.Close()
+		defer bridgeLn.Close()
 		// Announced accounts are found by DLNA apps directly; the
 		// launchpad's own discovery mustn't list them again as if they were
 		// any server on the network, unguarded.
@@ -334,7 +332,7 @@ func serve(args []string) error {
 		go br.RunSSDP(ctx)
 		go br.RunChecks(ctx)
 		if n := len(br.IDs()); n > 0 {
-			log.Info("subsonic bridge ready", "listen", bln.Addr().String(), "origin", br.Origin(), "accounts", n)
+			log.Info("subsonic bridge ready", "port", bridgeLn.Port(), "origin", br.Origin(), "accounts", n)
 		}
 	}
 	h := &server.Handler{
@@ -419,9 +417,11 @@ func serve(args []string) error {
 			Transcode: tr,
 			Pairing:   pairing, Store: store, Registry: reg, Settings: setFile,
 			Access: access, Limiter: limiter, Log: log,
-			Satellite:  sat,
-			Bridge:     br,
-			NameLocked: nameLocked, PublicLocked: publicLocked, ServersLocked: serversLocked,
+			Satellite:    sat,
+			Bridge:       br,
+			BridgePort:   bridgeLn,
+			BridgeLocked: bridgeLocked,
+			NameLocked:   nameLocked, PublicLocked: publicLocked, ServersLocked: serversLocked,
 			SatelliteLocked: satelliteLocked, TLS: *consoleTLS,
 		}
 		csrv := &http.Server{

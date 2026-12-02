@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -377,5 +379,49 @@ func TestAnnouncedAndOwns(t *testing.T) {
 	// Five notification types for a MediaServer with its two services.
 	if n := len(got[0].types()); n != 5 {
 		t.Errorf("types: %d", n)
+	}
+}
+
+func TestListenerMoves(t *testing.T) {
+	b := New(slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	l := NewListener(b)
+	if err := l.Listen("127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	first := l.Port()
+	if !strings.HasSuffix(b.Origin(), ":"+strconv.Itoa(first)) {
+		t.Errorf("origin %s, port %d", b.Origin(), first)
+	}
+	// A taken port: refused, and the old one keeps working.
+	taken, err := net.Listen("tcp", ":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer taken.Close()
+	tp := taken.Addr().(*net.TCPAddr).Port
+	if err := l.SetPort(tp); err == nil {
+		t.Error("moved onto a taken port")
+	}
+	if l.Port() != first {
+		t.Errorf("port changed to %d after a failed move", l.Port())
+	}
+	if _, err := net.Dial("tcp", "127.0.0.1:"+strconv.Itoa(first)); err != nil {
+		t.Errorf("old port stopped working: %v", err)
+	}
+	// A free one: moved, and the old one closed.
+	free, _ := net.Listen("tcp", ":0")
+	fp := free.Addr().(*net.TCPAddr).Port
+	free.Close()
+	if err := l.SetPort(fp); err != nil {
+		t.Fatal(err)
+	}
+	if l.Port() != fp || !strings.HasSuffix(b.Origin(), ":"+strconv.Itoa(fp)) {
+		t.Errorf("after move: port %d, origin %s", l.Port(), b.Origin())
+	}
+	time.Sleep(50 * time.Millisecond)
+	if c, err := net.Dial("tcp", "127.0.0.1:"+strconv.Itoa(first)); err == nil {
+		c.Close()
+		t.Error("old port still open")
 	}
 }

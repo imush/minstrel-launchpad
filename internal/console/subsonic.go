@@ -5,10 +5,12 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -273,4 +275,57 @@ func (c *Console) testSubsonic(w http.ResponseWriter, r *http.Request) {
 	out["openSubsonic"] = info.OpenSubsonic
 	out["extensions"] = names
 	writeJSON(w, out)
+}
+
+func (c *Console) bridgePort() int {
+	if c.BridgePort == nil {
+		return 0
+	}
+	return c.BridgePort.Port()
+}
+
+// saveBridgePort moves the bridge to another port, at once. The new port
+// is opened before the old one closes, so a port that's taken leaves
+// everything as it was.
+func (c *Console) saveBridgePort(w http.ResponseWriter, r *http.Request) {
+	var req struct{ Port int }
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if c.BridgePort == nil {
+		http.Error(w, "the Subsonic bridge is turned off", http.StatusConflict)
+		return
+	}
+	if c.BridgeLocked {
+		http.Error(w, "the bridge port is set by -bridge / LAUNCHPAD_BRIDGE", http.StatusConflict)
+		return
+	}
+	if p := strconv.Itoa(req.Port); p == c.Pairing.Port || p == c.consolePort(r) {
+		http.Error(w, "port "+p+" is already the launchpad's own", http.StatusBadRequest)
+		return
+	}
+	if err := c.BridgePort.SetPort(req.Port); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	set, err := c.Settings.Load()
+	if err == nil {
+		set.BridgePort = req.Port
+		err = c.Settings.Save(set)
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	c.state(w, r)
+}
+
+// consolePort is the port this request reached the console on.
+func (c *Console) consolePort(r *http.Request) string {
+	if a, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok {
+		if _, p, err := net.SplitHostPort(a.String()); err == nil {
+			return p
+		}
+	}
+	return ""
 }

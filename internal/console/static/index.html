@@ -176,6 +176,14 @@
         Passwords stay on the launchpad; the app never sees them.</p>
       <p class="note" id="bridge-off" hidden>The Subsonic bridge is turned off (<code>-bridge off</code> /
         <code>LAUNCHPAD_BRIDGE=off</code>). Accounts can be set up, but won't be served until it's on.</p>
+      <form id="bridge-port-form" class="row bridge-port">
+        <label for="bridge-port">Bridge port</label>
+        <input id="bridge-port" type="number" min="1" max="65535" inputmode="numeric" class="port-input">
+        <span id="bridge-port-help"></span>
+        <button type="submit" id="bridge-port-save" class="ghost">Save</button>
+        <span class="error" id="bridge-port-error" role="alert"></span>
+      </form>
+      <p class="note" id="bridge-port-locked" hidden>Set by <code>-bridge</code> / <code>LAUNCHPAD_BRIDGE</code>; change it there.</p>
       <div id="subsonic-list"></div>
       <p class="muted small empty" id="no-subsonic">None yet.</p>
       <details id="subsonic-add">

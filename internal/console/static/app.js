@@ -653,6 +653,10 @@ function el(tag, props, ...kids) {
 
 function renderSubsonic(s) {
   $('bridge-off').hidden = s.bridge !== false;
+  $('bridge-port-form').hidden = s.bridge === false;
+  if (!$('bridge-port').dataset.dirty) $('bridge-port').value = s.bridgePort || '';
+  $('bridge-port').disabled = $('bridge-port-save').disabled = !!s.bridgeLocked;
+  $('bridge-port-locked').hidden = !s.bridgeLocked;
   const list = $('subsonic-list');
   const servers = s.subsonic || [];
   $('no-subsonic').hidden = servers.length > 0;
@@ -870,4 +874,27 @@ $('ss-test').addEventListener('click', async () => {
       url: $('ss-url').value, user: $('ss-user').value, password: $('ss-password').value,
     }));
   } catch (x) { $('ss-result').textContent = x.message; }
+});
+
+$('bridge-port-help').append(help('Bridge port', 'Players and DLNA apps at home fetch Subsonic music from the '
+  + 'launchpad on this port, and the launchpad passes the app\'s requests to it. Change it only if the port is '
+  + 'taken, for instance by a second launchpad on the same machine. It answers the home network only: don\'t '
+  + 'forward it on the router. Players still holding links to the old port need the track queued again.'));
+$('bridge-port').addEventListener('input', () => { $('bridge-port').dataset.dirty = '1'; });
+$('bridge-port-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  $('bridge-port-error').textContent = '';
+  const btn = $('bridge-port-save');
+  btn.disabled = true;
+  try {
+    const s = await api('PUT', 'subsonic/port', { port: Number($('bridge-port').value) });
+    delete $('bridge-port').dataset.dirty;
+    render(s);
+    btn.textContent = 'Saved';
+    setTimeout(() => { btn.textContent = 'Save'; }, 1500);
+  } catch (x) {
+    $('bridge-port-error').textContent = x.message;
+  } finally {
+    btn.disabled = !!state?.bridgeLocked;
+  }
 });

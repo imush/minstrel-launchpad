@@ -203,3 +203,5 @@ button.help {
 }
 .subsonic-accounts select { max-width: 100%; }
 .subsonic-accounts td:nth-child(2) { min-width: 11rem; }
+.bridge-port { align-items: center; gap: .5rem; flex-wrap: wrap; }
+.bridge-port .port-input { width: 6.5rem; }

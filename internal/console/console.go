@@ -92,6 +92,10 @@ type Console struct {
 	Satellite *satellite.Manager
 	// Bridge serves the Subsonic accounts; nil when turned off.
 	Bridge *bridge.Bridge
+	// BridgePort moves the bridge to another port; nil when it's off.
+	BridgePort *bridge.Listener
+	// BridgeLocked: the port is set by -bridge / LAUNCHPAD_BRIDGE.
+	BridgeLocked bool
 
 	// Set by flags or environment: shown, but not editable here.
 	NameLocked, PublicLocked, ServersLocked, SatelliteLocked bool
@@ -120,6 +124,7 @@ func (c *Console) Handler() http.Handler {
 	c.mux.HandleFunc("PUT /api/devices/{id}", c.authed(c.updateDevice))
 	c.mux.HandleFunc("PUT /api/subsonic", c.authed(c.saveSubsonic))
 	c.mux.HandleFunc("POST /api/subsonic/test", c.authed(c.testSubsonic))
+	c.mux.HandleFunc("PUT /api/subsonic/port", c.authed(c.saveBridgePort))
 	return http.HandlerFunc(c.serve)
 }
 
@@ -334,6 +339,8 @@ func (c *Console) state(w http.ResponseWriter, r *http.Request) {
 		"devices":         devices,
 		"subsonic":        c.subsonicState(set.Subsonic),
 		"bridge":          c.Bridge != nil,
+		"bridgePort":      c.bridgePort(),
+		"bridgeLocked":    c.BridgeLocked,
 		"invitations":     invitations,
 	})
 }

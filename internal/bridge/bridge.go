@@ -101,6 +101,10 @@ func (b *Bridge) SetOrigin(hostport string) {
 	b.mu.Lock()
 	b.origin = hostport
 	b.mu.Unlock()
+	select {
+	case b.changed <- struct{}{}:
+	default:
+	}
 }
 
 // Origin is the bridge's host:port, or "" when it isn't listening.

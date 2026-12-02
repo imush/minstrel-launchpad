@@ -26,6 +26,8 @@ type Settings struct {
 	// Subsonic are Subsonic-API servers (Navidrome and the like) the
 	// launchpad presents as UPnP media servers, one per account.
 	Subsonic []SubsonicServer `json:"subsonic,omitempty"`
+	// BridgePort is where the Subsonic bridge listens; 0 for the default.
+	BridgePort int `json:"bridgePort,omitempty"`
 }
 
 // SubsonicServer is one Subsonic-API server and the accounts used on it.

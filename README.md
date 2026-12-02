@@ -63,8 +63,11 @@ servers in the app, each with its own library view and playlists.
 - The console shows each account's state: working, with the server's
   version and library size, or what went wrong.
 
-The bridge has its own port, 7445 (`-bridge`), which answers the home
+The bridge has its own port, 7445 by default, which answers the home
 network only; the app reaches it through the launchpad like any server.
+Every server and account shares it. Change it on the console (it moves at
+once) or with `-bridge`, which then overrides the console -- for a second
+launchpad on the same machine, say.
 The Subsonic server itself can be anywhere the launchpad can reach,
 including a VPS (use `https://` there).
 
@@ -203,7 +206,7 @@ The same things from the command line:
 | `-console-tls` | `LAUNCHPAD_CONSOLE_TLS` |                     | serve the console over HTTPS                        |
 | `-public`  | `LAUNCHPAD_PUBLIC`  |                             | host[:port] for outside access, comma-separated; overrides the console |
 | `-servers` | `LAUNCHPAD_SERVERS` |                             | description URLs of servers discovery misses; overrides the console |
-| `-bridge`  | `LAUNCHPAD_BRIDGE`  | `:7445`                     | where to serve the Subsonic bridge, home network only; `off` to disable |
+| `-bridge`  | `LAUNCHPAD_BRIDGE`  | `:7445`                     | where to serve the Subsonic bridge, home network only; `off` to disable; overrides the console |
 | `-name`    | `LAUNCHPAD_NAME`    | host name                   | shown in the app                                    |
 | `-data`    | `LAUNCHPAD_DATA`    | user config dir             | certificate, key, devices, settings, console password |
 | `-v`       | `LAUNCHPAD_DEBUG`   |                             | debug logging                                       |

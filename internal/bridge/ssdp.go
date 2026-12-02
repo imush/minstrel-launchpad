@@ -56,26 +56,25 @@ func (a announced) types() [][2]string {
 func (b *Bridge) RunSSDP(ctx context.Context) {
 	var mu sync.Mutex
 	var current []announced
-	port := ""
-	if _, p, err := net.SplitHostPort(b.Origin()); err == nil {
-		port = p
-	}
-	if port == "" {
-		return
+	// The port can change on the console while this runs; every message
+	// names the current one.
+	port := func() string {
+		_, p, _ := net.SplitHostPort(b.Origin())
+		return p
 	}
 
-	conns := b.listenSSDP(ctx)
+	conns := b.listenSSDP(ctx, port)
 	defer func() {
 		mu.Lock()
 		list := current
 		mu.Unlock()
 		for _, c := range conns {
-			c.notify(list, "ssdp:byebye", port)
+			c.notify(list, "ssdp:byebye")
 			_ = c.conn.Close()
 		}
 	}()
 	for _, c := range conns {
-		go c.serve(ctx, port, func() []announced {
+		go c.serve(ctx, func() []announced {
 			mu.Lock()
 			defer mu.Unlock()
 			return current
@@ -84,24 +83,29 @@ func (b *Bridge) RunSSDP(ctx context.Context) {
 
 	tick := time.NewTicker(renewal)
 	defer tick.Stop()
+	lastPort := port()
 	for {
 		next := b.announcedNow()
 		mu.Lock()
 		gone, added := diff(current, next)
 		current = next
 		mu.Unlock()
+		if p := port(); p != lastPort {
+			// Moved: everything is announced again at its new location.
+			lastPort, added = p, next
+		}
 		for _, c := range conns {
-			c.notify(gone, "ssdp:byebye", port)
+			c.notify(gone, "ssdp:byebye")
 			// Twice, as UDP may drop one; the spec suggests it.
-			c.notify(added, "ssdp:alive", port)
-			c.notify(added, "ssdp:alive", port)
+			c.notify(added, "ssdp:alive")
+			c.notify(added, "ssdp:alive")
 		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
 			for _, c := range conns {
-				c.notify(next, "ssdp:alive", port)
+				c.notify(next, "ssdp:alive")
 			}
 		case <-b.changed:
 		}
@@ -146,9 +150,10 @@ type ssdpConn struct {
 	conn net.PacketConn
 	pc   *ipv4.PacketConn
 	log  func(string, ...any)
+	port func() string
 }
 
-func (b *Bridge) listenSSDP(ctx context.Context) []*ssdpConn {
+func (b *Bridge) listenSSDP(ctx context.Context, port func() string) []*ssdpConn {
 	var out []*ssdpConn
 	for _, ifc := range lan.IPv4() {
 		lc := net.ListenConfig{Control: reuseAddr}
@@ -168,18 +173,18 @@ func (b *Bridge) listenSSDP(ctx context.Context) []*ssdpConn {
 		_ = pc.SetMulticastInterface(&ifc.Interface)
 		_ = pc.SetMulticastTTL(2)
 		_ = pc.SetControlMessage(ipv4.FlagDst|ipv4.FlagInterface, true)
-		out = append(out, &ssdpConn{ifc: ifc, conn: c, pc: pc, log: b.Log.Debug})
+		out = append(out, &ssdpConn{ifc: ifc, conn: c, pc: pc, log: b.Log.Debug, port: port})
 	}
 	return out
 }
 
-func (c *ssdpConn) location(a announced, port string) string {
-	return "http://" + net.JoinHostPort(c.ifc.Addr.String(), port) + a.path
+func (c *ssdpConn) location(a announced) string {
+	return "http://" + net.JoinHostPort(c.ifc.Addr.String(), c.port()) + a.path
 }
 
 const serverHeader = "minstrel-launchpad/1 UPnP/1.0 subsonic-bridge/1"
 
-func (c *ssdpConn) notify(list []announced, nts, port string) {
+func (c *ssdpConn) notify(list []announced, nts string) {
 	for _, a := range list {
 		for _, t := range a.types() {
 			var m strings.Builder
@@ -187,7 +192,7 @@ func (c *ssdpConn) notify(list []announced, nts, port string) {
 			m.WriteString("NT: " + t[0] + "\r\nNTS: " + nts + "\r\nUSN: " + t[1] + "\r\n")
 			if nts == "ssdp:alive" {
 				m.WriteString("CACHE-CONTROL: max-age=" + strconv.Itoa(maxAge) + "\r\n")
-				m.WriteString("LOCATION: " + c.location(a, port) + "\r\nSERVER: " + serverHeader + "\r\n")
+				m.WriteString("LOCATION: " + c.location(a) + "\r\nSERVER: " + serverHeader + "\r\n")
 			}
 			m.WriteString("\r\n")
 			if _, err := c.pc.WriteTo([]byte(m.String()), nil, ssdpGroup); err != nil {
@@ -199,7 +204,7 @@ func (c *ssdpConn) notify(list []announced, nts, port string) {
 }
 
 // serve answers M-SEARCH requests that arrive on this interface.
-func (c *ssdpConn) serve(ctx context.Context, port string, list func() []announced, debug func(string, ...any)) {
+func (c *ssdpConn) serve(ctx context.Context, list func() []announced, debug func(string, ...any)) {
 	buf := make([]byte, 4096)
 	for ctx.Err() == nil {
 		n, cm, from, err := c.pc.ReadFrom(buf)
@@ -226,7 +231,7 @@ func (c *ssdpConn) serve(ctx context.Context, port string, list func() []announc
 				}
 				replies = append(replies, []byte(fmt.Sprintf("HTTP/1.1 200 OK\r\n"+
 					"CACHE-CONTROL: max-age=%d\r\nDATE: %s\r\nEXT:\r\nLOCATION: %s\r\nSERVER: %s\r\nST: %s\r\nUSN: %s\r\n\r\n",
-					maxAge, time.Now().UTC().Format(http.TimeFormat), c.location(a, port), serverHeader, t[0], t[1])))
+					maxAge, time.Now().UTC().Format(http.TimeFormat), c.location(a), serverHeader, t[0], t[1])))
 			}
 		}
 		if len(replies) == 0 {
