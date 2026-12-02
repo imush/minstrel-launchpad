@@ -64,7 +64,11 @@ func result(d *didl, total int) browseResult {
 //	├── albums       → albums/<kind> → album/<id>
 //	├── composers    → composer/<name> → calbum/<name>/<album id> → that composer's tracks
 //	├── genres       → genre/<name> → album/<id>
-//	└── playlists    → playlist/<id> → track/<id>
+//	├── favorites    → starred (songs), favorites/albums, favorites/artists
+//	└── playlists    → starred, playlist/<id> → entry/<playlist id>/<entry id>
+//
+// starred is Favorites as a playlist; its entries are starred/<song id>.
+// See playlists.go for the ids of entries and what can be changed.
 type topFolder struct{ id, title string }
 
 var topFolders = []topFolder{
@@ -72,7 +76,33 @@ var topFolders = []topFolder{
 	{"albums", "Albums"},
 	{"composers", "Composers"},
 	{"genres", "Genres"},
+	{"favorites", "Favorites"},
 	{"playlists", "Playlists"},
+}
+
+// topContainer is a top folder as listed; Playlists says whether new
+// playlists can be made in it.
+func topContainer(f topFolder, l links) container {
+	c := container{id: f.id, parent: "0", title: f.title, class: classFolder, childCount: -1}
+	if f.id == "playlists" && l.write {
+		c.writable, c.createClass = true, classPlaylist
+	}
+	return c
+}
+
+// starredContainer is Favorites as a playlist, under parent.
+func starredContainer(parent, title string, l links) container {
+	return container{id: starredID, parent: parent, title: title, class: classPlaylist, childCount: -1, writable: l.write}
+}
+
+// playlistContainer lists a playlist; writable when the device may write
+// and the playlist is the account's own.
+func (a *account) playlistContainer(pl subsonic.Playlist, l links) container {
+	return container{
+		id: "playlist/" + pl.ID, parent: "playlists", title: pl.Name, class: classPlaylist,
+		childCount: pl.SongCount, art: l.art(pl.CoverArt, defaultArtSize),
+		writable: l.write && a.ownPlaylist(pl),
+	}
 }
 
 type albumKind struct{ id, title, list string }
@@ -97,7 +127,7 @@ func (a *account) browseChildren(ctx context.Context, id string, p page, l links
 	case id == "0":
 		start, end := p.window(len(topFolders))
 		for _, f := range topFolders[start:end] {
-			d.container(container{id: f.id, parent: "0", title: f.title, class: classFolder, childCount: -1})
+			d.container(topContainer(f, l))
 		}
 		return result(d, len(topFolders)), nil
 
@@ -286,25 +316,75 @@ func (a *account) browseChildren(ctx context.Context, id string, p page, l links
 		if err != nil {
 			return browseResult{}, err
 		}
-		start, end := p.window(len(list))
-		for _, pl := range list[start:end] {
-			d.container(container{
-				id: "playlist/" + pl.ID, parent: id, title: pl.Name, class: classPlaylist,
-				childCount: pl.SongCount, art: l.art(pl.CoverArt, defaultArtSize),
-			})
+		all := []container{starredContainer(id, "Favorites", l)}
+		for _, pl := range list {
+			all = append(all, a.playlistContainer(pl, l))
 		}
-		return result(d, len(list)), nil
+		start, end := p.window(len(all))
+		for _, c := range all[start:end] {
+			d.container(c)
+		}
+		return result(d, len(all)), nil
 
 	case kind == "playlist":
-		pl, err := a.client.Playlist(ctx, rest)
+		pl, ids, err := a.readPlaylist(ctx, rest)
 		if err != nil {
 			return browseResult{}, notFoundAs(err, id)
 		}
+		writable := l.write && a.ownPlaylist(pl)
 		start, end := p.window(len(pl.Entry))
-		for _, s := range pl.Entry[start:end] {
-			d.track(s, id, l)
+		for i := start; i < end; i++ {
+			d.entry(entryObjectID(rest, ids[i]), pl.Entry[i], id, writable, l)
 		}
 		return result(d, len(pl.Entry)), nil
+
+	case id == starredID:
+		st, err := a.client.Starred(ctx)
+		if err != nil {
+			return browseResult{}, err
+		}
+		start, end := p.window(len(st.Song))
+		for _, s := range st.Song[start:end] {
+			d.entry(starPrefix+s.ID, s, id, l.write, l)
+		}
+		return result(d, len(st.Song)), nil
+
+	case id == favoritesID:
+		all := []container{
+			starredContainer(id, "Songs", l),
+			{id: favAlbums, parent: id, title: "Albums", class: classFolder, childCount: -1},
+			{id: favArtists, parent: id, title: "Artists", class: classFolder, childCount: -1},
+		}
+		start, end := p.window(len(all))
+		for _, c := range all[start:end] {
+			d.container(c)
+		}
+		return result(d, len(all)), nil
+
+	case id == favAlbums:
+		st, err := a.client.Starred(ctx)
+		if err != nil {
+			return browseResult{}, err
+		}
+		start, end := p.window(len(st.Album))
+		for _, al := range st.Album[start:end] {
+			d.album(al, id, l)
+		}
+		return result(d, len(st.Album)), nil
+
+	case id == favArtists:
+		st, err := a.client.Starred(ctx)
+		if err != nil {
+			return browseResult{}, err
+		}
+		start, end := p.window(len(st.Artist))
+		for _, ar := range st.Artist[start:end] {
+			d.container(container{
+				id: "artist/" + ar.ID, parent: id, title: ar.Name, class: classArtist,
+				childCount: ar.AlbumCount, art: l.art(ar.CoverArt, defaultArtSize),
+			})
+		}
+		return result(d, len(st.Artist)), nil
 
 	case kind == "track":
 		return result(d, 0), nil
@@ -340,7 +420,29 @@ func (a *account) browseMetadata(ctx context.Context, id string, l links) (brows
 		d.container(container{id: "0", parent: "-1", title: a.name(), class: classFolder, childCount: len(topFolders)})
 	case slices.ContainsFunc(topFolders, func(f topFolder) bool { return f.id == id }):
 		i := slices.IndexFunc(topFolders, func(f topFolder) bool { return f.id == id })
-		folder("0", topFolders[i].title)
+		d.container(topContainer(topFolders[i], l))
+	case id == favAlbums:
+		folder(favoritesID, "Albums")
+	case id == favArtists:
+		folder(favoritesID, "Artists")
+	case id == starredID:
+		d.container(starredContainer("playlists", "Favorites", l))
+	case strings.HasPrefix(id, starPrefix):
+		s, err := a.client.Song(ctx, strings.TrimPrefix(id, starPrefix))
+		if err != nil {
+			return browseResult{}, notFoundAs(err, id)
+		}
+		d.entry(id, s, starredID, l.write, l)
+	case kind == "entry":
+		playlist, entry, ok := parseEntry(id)
+		if !ok {
+			return browseResult{}, noSuchObject(id)
+		}
+		pl, i, err := a.findEntry(ctx, playlist, entry)
+		if err != nil {
+			return browseResult{}, err
+		}
+		d.entry(id, pl.Entry[i], "playlist/"+playlist, l.write && a.ownPlaylist(pl), l)
 	case kind == "albums":
 		i := slices.IndexFunc(albumKinds, func(k albumKind) bool { return k.id == rest })
 		if i < 0 {
@@ -392,8 +494,7 @@ func (a *account) browseMetadata(ctx context.Context, id string, l links) (brows
 		if err != nil {
 			return browseResult{}, notFoundAs(err, id)
 		}
-		d.container(container{id: id, parent: "playlists", title: pl.Name, class: classPlaylist,
-			childCount: pl.SongCount, art: l.art(pl.CoverArt, defaultArtSize)})
+		d.container(a.playlistContainer(pl, l))
 	case kind == "track":
 		s, err := a.client.Song(ctx, rest)
 		if err != nil {

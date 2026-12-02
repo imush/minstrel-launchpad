@@ -23,7 +23,11 @@ func (b *Bridge) serveDevice(w http.ResponseWriter, r *http.Request, a *account,
 	case "description.xml":
 		writeXML(w, description(a))
 	case "cds.xml":
-		writeXML(w, cdsSCPD)
+		if b.mayWrite(a, device) {
+			writeXML(w, cdsWriteSCPD)
+		} else {
+			writeXML(w, cdsSCPD)
+		}
 	case "cms.xml":
 		writeXML(w, cmsSCPD)
 	case "ctl/cds", "ctl/cms":
@@ -168,7 +172,7 @@ func (b *Bridge) serveSOAP(w http.ResponseWriter, r *http.Request, a *account, c
 
 // act runs one action, returning its output arguments in order.
 func (b *Bridge) act(ctx context.Context, a *account, cds bool, c soapCall, device string) ([][2]string, error) {
-	l := links{base: "http://" + b.Origin(), token: b.token(a.id, device, time.Now().Add(tokenTTL))}
+	l := links{base: "http://" + b.Origin(), token: b.token(a.id, device, time.Now().Add(tokenTTL)), write: b.mayWrite(a, device)}
 	if !cds {
 		switch c.action {
 		case "GetProtocolInfo":
@@ -180,6 +184,12 @@ func (b *Bridge) act(ctx context.Context, a *account, cds bool, c soapCall, devi
 				{"PeerConnectionManager", ""}, {"PeerConnectionID", "-1"}, {"Direction", "Output"}, {"Status", "OK"}}, nil
 		}
 		return nil, errNoAction
+	}
+	if isWrite(c.action) {
+		if !l.write {
+			return nil, errNoAction // not offered to this device
+		}
+		return a.write(ctx, c, l)
 	}
 	switch c.action {
 	case "GetSearchCapabilities":
@@ -274,46 +284,73 @@ func stateVar(name, typ string, events bool, allowed ...string) string {
 	return s + "</stateVariable>"
 }
 
-var cdsSCPD = `<?xml version="1.0" encoding="utf-8"?><scpd xmlns="urn:schemas-upnp-org:service-1-0"><specVersion><major>1</major><minor>0</minor></specVersion><actionList>` +
-	scpdAction("GetSearchCapabilities", scpdArg("SearchCaps", "out", "SearchCapabilities")) +
-	scpdAction("GetSortCapabilities", scpdArg("SortCaps", "out", "SortCapabilities")) +
-	scpdAction("GetSystemUpdateID", scpdArg("Id", "out", "SystemUpdateID")) +
-	scpdAction("Browse",
-		scpdArg("ObjectID", "in", "A_ARG_TYPE_ObjectID"),
-		scpdArg("BrowseFlag", "in", "A_ARG_TYPE_BrowseFlag"),
-		scpdArg("Filter", "in", "A_ARG_TYPE_Filter"),
-		scpdArg("StartingIndex", "in", "A_ARG_TYPE_Index"),
-		scpdArg("RequestedCount", "in", "A_ARG_TYPE_Count"),
-		scpdArg("SortCriteria", "in", "A_ARG_TYPE_SortCriteria"),
-		scpdArg("Result", "out", "A_ARG_TYPE_Result"),
-		scpdArg("NumberReturned", "out", "A_ARG_TYPE_Count"),
-		scpdArg("TotalMatches", "out", "A_ARG_TYPE_Count"),
-		scpdArg("UpdateID", "out", "A_ARG_TYPE_UpdateID")) +
-	scpdAction("Search",
-		scpdArg("ContainerID", "in", "A_ARG_TYPE_ObjectID"),
-		scpdArg("SearchCriteria", "in", "A_ARG_TYPE_SearchCriteria"),
-		scpdArg("Filter", "in", "A_ARG_TYPE_Filter"),
-		scpdArg("StartingIndex", "in", "A_ARG_TYPE_Index"),
-		scpdArg("RequestedCount", "in", "A_ARG_TYPE_Count"),
-		scpdArg("SortCriteria", "in", "A_ARG_TYPE_SortCriteria"),
-		scpdArg("Result", "out", "A_ARG_TYPE_Result"),
-		scpdArg("NumberReturned", "out", "A_ARG_TYPE_Count"),
-		scpdArg("TotalMatches", "out", "A_ARG_TYPE_Count"),
-		scpdArg("UpdateID", "out", "A_ARG_TYPE_UpdateID")) +
-	`</actionList><serviceStateTable>` +
-	stateVar("SearchCapabilities", "string", false) +
-	stateVar("SortCapabilities", "string", false) +
-	stateVar("SystemUpdateID", "ui4", true) +
-	stateVar("A_ARG_TYPE_ObjectID", "string", false) +
-	stateVar("A_ARG_TYPE_Result", "string", false) +
-	stateVar("A_ARG_TYPE_SearchCriteria", "string", false) +
-	stateVar("A_ARG_TYPE_BrowseFlag", "string", false, "BrowseMetadata", "BrowseDirectChildren") +
-	stateVar("A_ARG_TYPE_Filter", "string", false) +
-	stateVar("A_ARG_TYPE_SortCriteria", "string", false) +
-	stateVar("A_ARG_TYPE_Index", "ui4", false) +
-	stateVar("A_ARG_TYPE_Count", "ui4", false) +
-	stateVar("A_ARG_TYPE_UpdateID", "ui4", false) +
-	`</serviceStateTable></scpd>`
+var cdsSCPD = cdsDescription(false)
+
+// cdsWriteSCPD is what a device that may change playlists is told.
+var cdsWriteSCPD = cdsDescription(true)
+
+func cdsDescription(write bool) string {
+	writes, writeVars := "", ""
+	if write {
+		writes = scpdAction("CreateObject",
+			scpdArg("ContainerID", "in", "A_ARG_TYPE_ObjectID"),
+			scpdArg("Elements", "in", "A_ARG_TYPE_Result"),
+			scpdArg("ObjectID", "out", "A_ARG_TYPE_ObjectID"),
+			scpdArg("Result", "out", "A_ARG_TYPE_Result")) +
+			scpdAction("CreateReference",
+				scpdArg("ContainerID", "in", "A_ARG_TYPE_ObjectID"),
+				scpdArg("ObjectID", "in", "A_ARG_TYPE_ObjectID"),
+				scpdArg("NewID", "out", "A_ARG_TYPE_ObjectID")) +
+			scpdAction("DestroyObject", scpdArg("ObjectID", "in", "A_ARG_TYPE_ObjectID")) +
+			scpdAction("UpdateObject",
+				scpdArg("ObjectID", "in", "A_ARG_TYPE_ObjectID"),
+				scpdArg("CurrentTagValue", "in", "A_ARG_TYPE_TagValueList"),
+				scpdArg("NewTagValue", "in", "A_ARG_TYPE_TagValueList"))
+		writeVars = stateVar("A_ARG_TYPE_TagValueList", "string", false)
+	}
+	return `<?xml version="1.0" encoding="utf-8"?><scpd xmlns="urn:schemas-upnp-org:service-1-0"><specVersion><major>1</major><minor>0</minor></specVersion><actionList>` +
+		scpdAction("GetSearchCapabilities", scpdArg("SearchCaps", "out", "SearchCapabilities")) +
+		scpdAction("GetSortCapabilities", scpdArg("SortCaps", "out", "SortCapabilities")) +
+		scpdAction("GetSystemUpdateID", scpdArg("Id", "out", "SystemUpdateID")) +
+		scpdAction("Browse",
+			scpdArg("ObjectID", "in", "A_ARG_TYPE_ObjectID"),
+			scpdArg("BrowseFlag", "in", "A_ARG_TYPE_BrowseFlag"),
+			scpdArg("Filter", "in", "A_ARG_TYPE_Filter"),
+			scpdArg("StartingIndex", "in", "A_ARG_TYPE_Index"),
+			scpdArg("RequestedCount", "in", "A_ARG_TYPE_Count"),
+			scpdArg("SortCriteria", "in", "A_ARG_TYPE_SortCriteria"),
+			scpdArg("Result", "out", "A_ARG_TYPE_Result"),
+			scpdArg("NumberReturned", "out", "A_ARG_TYPE_Count"),
+			scpdArg("TotalMatches", "out", "A_ARG_TYPE_Count"),
+			scpdArg("UpdateID", "out", "A_ARG_TYPE_UpdateID")) +
+		scpdAction("Search",
+			scpdArg("ContainerID", "in", "A_ARG_TYPE_ObjectID"),
+			scpdArg("SearchCriteria", "in", "A_ARG_TYPE_SearchCriteria"),
+			scpdArg("Filter", "in", "A_ARG_TYPE_Filter"),
+			scpdArg("StartingIndex", "in", "A_ARG_TYPE_Index"),
+			scpdArg("RequestedCount", "in", "A_ARG_TYPE_Count"),
+			scpdArg("SortCriteria", "in", "A_ARG_TYPE_SortCriteria"),
+			scpdArg("Result", "out", "A_ARG_TYPE_Result"),
+			scpdArg("NumberReturned", "out", "A_ARG_TYPE_Count"),
+			scpdArg("TotalMatches", "out", "A_ARG_TYPE_Count"),
+			scpdArg("UpdateID", "out", "A_ARG_TYPE_UpdateID")) +
+		writes +
+		`</actionList><serviceStateTable>` +
+		writeVars +
+		stateVar("SearchCapabilities", "string", false) +
+		stateVar("SortCapabilities", "string", false) +
+		stateVar("SystemUpdateID", "ui4", true) +
+		stateVar("A_ARG_TYPE_ObjectID", "string", false) +
+		stateVar("A_ARG_TYPE_Result", "string", false) +
+		stateVar("A_ARG_TYPE_SearchCriteria", "string", false) +
+		stateVar("A_ARG_TYPE_BrowseFlag", "string", false, "BrowseMetadata", "BrowseDirectChildren") +
+		stateVar("A_ARG_TYPE_Filter", "string", false) +
+		stateVar("A_ARG_TYPE_SortCriteria", "string", false) +
+		stateVar("A_ARG_TYPE_Index", "ui4", false) +
+		stateVar("A_ARG_TYPE_Count", "ui4", false) +
+		stateVar("A_ARG_TYPE_UpdateID", "ui4", false) +
+		`</serviceStateTable></scpd>`
+}
 
 var cmsSCPD = `<?xml version="1.0" encoding="utf-8"?><scpd xmlns="urn:schemas-upnp-org:service-1-0"><specVersion><major>1</major><minor>0</minor></specVersion><actionList>` +
 	scpdAction("GetProtocolInfo", scpdArg("Source", "out", "SourceProtocolInfo"), scpdArg("Sink", "out", "SinkProtocolInfo")) +

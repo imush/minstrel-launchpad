@@ -90,6 +90,12 @@ func newFixture(t *testing.T, accounts ...settings.SubsonicAccount) *fixture {
 	t.Helper()
 	sub := fakeSubsonic(t)
 	t.Cleanup(sub.Close)
+	return newFixtureOn(t, sub.URL, accounts...)
+}
+
+// newFixtureOn is newFixture with a Subsonic server of the test's own.
+func newFixtureOn(t *testing.T, subURL string, accounts ...settings.SubsonicAccount) *fixture {
+	t.Helper()
 	f := &fixture{devices: map[string]auth.Device{}}
 	f.b = New(slog.New(slog.NewTextHandler(io.Discard, nil)), func(id string) (auth.Device, bool) {
 		d, ok := f.devices[id]
@@ -98,7 +104,7 @@ func newFixture(t *testing.T, accounts ...settings.SubsonicAccount) *fixture {
 	for i := range accounts {
 		accounts[i].User, accounts[i].Password = "admin", password
 	}
-	f.b.Set([]settings.SubsonicServer{{ID: "s1", Name: "Navi", URL: sub.URL, Accounts: accounts}})
+	f.b.Set([]settings.SubsonicServer{{ID: "s1", Name: "Navi", URL: subURL, Accounts: accounts}})
 	f.srv = httptest.NewServer(f.b)
 	t.Cleanup(f.srv.Close)
 	f.b.SetOrigin(strings.TrimPrefix(f.srv.URL, "http://"))

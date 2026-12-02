@@ -119,6 +119,13 @@ func BadCredentials(err error) bool {
 	return errors.As(err, &e) && (e.Code == 40 || e.Code == 41 || e.Code == 44)
 }
 
+// NotAllowed reports whether err is the server refusing the user an action,
+// such as changing someone else's playlist.
+func NotAllowed(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && e.Code == 50
+}
+
 // NotFound reports whether err is the server saying the object is gone.
 func NotFound(err error) bool {
 	var e *Error
@@ -375,6 +382,7 @@ type Playlist struct {
 	Duration  int    `json:"duration,omitempty"`
 	CoverArt  string `json:"coverArt,omitempty"`
 	Changed   string `json:"changed,omitempty"`
+	Readonly  bool   `json:"readonly,omitempty"` // OpenSubsonic: a smart playlist, say
 	Entry     []Song `json:"entry,omitempty"`
 }
 
@@ -497,6 +505,96 @@ func (c *Client) Playlist(ctx context.Context, id string) (Playlist, error) {
 	}
 	err := c.call(ctx, "getPlaylist", url.Values{"id": {id}}, &out)
 	return out.P, err
+}
+
+// CreatePlaylist makes an empty playlist. Servers before API 1.14 answer
+// without the playlist; then it is found by name among the user's own.
+func (c *Client) CreatePlaylist(ctx context.Context, name string) (Playlist, error) {
+	var out struct {
+		P *Playlist `json:"playlist"`
+	}
+	if err := c.call(ctx, "createPlaylist", url.Values{"name": {name}}, &out); err != nil {
+		return Playlist{}, err
+	}
+	if out.P != nil && out.P.ID != "" {
+		return *out.P, nil
+	}
+	list, err := c.Playlists(ctx)
+	if err != nil {
+		return Playlist{}, err
+	}
+	var found *Playlist
+	for i := range list {
+		p := &list[i]
+		if p.Name == name && p.SongCount == 0 && (p.Owner == "" || p.Owner == c.cfg.User) {
+			if found == nil || p.Changed > found.Changed {
+				found = p
+			}
+		}
+	}
+	if found == nil {
+		return Playlist{}, errors.New("createPlaylist: the new playlist is not listed")
+	}
+	return *found, nil
+}
+
+// PlaylistChange is what updatePlaylist changes; zero values change nothing.
+type PlaylistChange struct {
+	Name   string   // new name
+	Add    []string // song ids to append
+	Remove []int    // indexes to remove, as they are before the change
+}
+
+// UpdatePlaylist renames a playlist, appends to it or removes entries.
+func (c *Client) UpdatePlaylist(ctx context.Context, id string, ch PlaylistChange) error {
+	p := url.Values{"playlistId": {id}}
+	if ch.Name != "" {
+		p.Set("name", ch.Name)
+	}
+	for _, s := range ch.Add {
+		p.Add("songIdToAdd", s)
+	}
+	for _, i := range ch.Remove {
+		p.Add("songIndexToRemove", strconv.Itoa(i))
+	}
+	return c.call(ctx, "updatePlaylist", p, nil)
+}
+
+// DeletePlaylist deletes a playlist.
+func (c *Client) DeletePlaylist(ctx context.Context, id string) error {
+	return c.call(ctx, "deletePlaylist", url.Values{"id": {id}}, nil)
+}
+
+// Star marks songs, albums or artists as favourites; Unstar unmarks them.
+// The ids are of songs (id), albums (albumId) or artists (artistId), as
+// the ID3 calls name them.
+func (c *Client) Star(ctx context.Context, songs, albums, artists []string) error {
+	return c.call(ctx, "star", starParams(songs, albums, artists), nil)
+}
+
+// Unstar is the reverse of Star.
+func (c *Client) Unstar(ctx context.Context, songs, albums, artists []string) error {
+	return c.call(ctx, "unstar", starParams(songs, albums, artists), nil)
+}
+
+func starParams(songs, albums, artists []string) url.Values {
+	return url.Values{"id": songs, "albumId": albums, "artistId": artists}
+}
+
+// Starred is what the user marked as favourite.
+type Starred struct {
+	Artist []Artist `json:"artist,omitempty"`
+	Album  []Album  `json:"album,omitempty"`
+	Song   []Song   `json:"song,omitempty"`
+}
+
+// Starred lists the user's favourites (getStarred2, by ID3 tags).
+func (c *Client) Starred(ctx context.Context) (Starred, error) {
+	var out struct {
+		S Starred `json:"starred2"`
+	}
+	err := c.call(ctx, "getStarred2", nil, &out)
+	return out.S, err
 }
 
 // Genres lists the genres.

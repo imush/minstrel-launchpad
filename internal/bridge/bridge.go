@@ -367,6 +367,9 @@ type account struct {
 	log    *slog.Logger
 	cache  *cache
 	health health
+
+	entries *entryIDs  // playlist entry ids; see playlists.go
+	writeMu sync.Mutex // one playlist change at a time
 }
 
 func newAccount(s settings.SubsonicServer, a settings.SubsonicAccount, hc *http.Client, log *slog.Logger) (*account, error) {
@@ -374,7 +377,7 @@ func newAccount(s settings.SubsonicServer, a settings.SubsonicAccount, hc *http.
 	if err != nil {
 		return nil, err
 	}
-	acc := &account{id: a.ID, server: s, cfg: a, client: c, udn: udnFor(s.URL, a.User), log: log}
+	acc := &account{id: a.ID, server: s, cfg: a, client: c, udn: udnFor(s.URL, a.User), log: log, entries: newEntryIDs()}
 	acc.cache = newCache(acc)
 	return acc, nil
 }

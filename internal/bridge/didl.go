@@ -55,11 +55,13 @@ type container struct {
 	id, parent, title, class string
 	childCount               int // -1 when not known
 	artist, genre, date, art string
+	writable                 bool   // restricted="0": the device may change it
+	createClass              string // what can be made in it, when writable
 }
 
 func (d *didl) container(c container) {
 	d.n++
-	fmt.Fprintf(&d.b, `<container id="%s" parentID="%s" restricted="1" searchable="0"`, esc(c.id), esc(c.parent))
+	fmt.Fprintf(&d.b, `<container id="%s" parentID="%s" restricted="%s" searchable="0"`, esc(c.id), esc(c.parent), restricted(c.writable))
 	if c.childCount >= 0 {
 		fmt.Fprintf(&d.b, ` childCount="%d"`, c.childCount)
 	}
@@ -73,14 +75,26 @@ func (d *didl) container(c container) {
 	d.el("upnp:genre", c.genre)
 	d.el("dc:date", c.date)
 	d.el("upnp:albumArtURI", c.art)
+	if c.writable && c.createClass != "" {
+		fmt.Fprintf(&d.b, `<upnp:createClass includeDerived="0">%s</upnp:createClass>`, esc(c.createClass))
+	}
 	d.b.WriteString("</container>")
 }
 
+func restricted(writable bool) string {
+	if writable {
+		return "0"
+	}
+	return "1"
+}
+
 // links makes the URLs that go into DIDL: streams and art on the bridge,
-// signed for the device that is browsing.
+// signed for the device that is browsing. It also says whether that device
+// may change playlists, which DIDL shows as restricted="0".
 type links struct {
 	base  string // http://host:port of the bridge
 	token string
+	write bool
 }
 
 func (l links) art(id string, size int) string {
@@ -119,8 +133,22 @@ func (d *didl) album(a subsonic.Album, parent string, l links) {
 }
 
 func (d *didl) track(s subsonic.Song, parent string, l links) {
+	d.trackAs("track/"+s.ID, "", false, s, parent, l)
+}
+
+// entry lists a song as an entry of a playlist (or Favorites): its own id,
+// referring to the track, and removable when the playlist is writable.
+func (d *didl) entry(id string, s subsonic.Song, parent string, writable bool, l links) {
+	d.trackAs(id, "track/"+s.ID, writable, s, parent, l)
+}
+
+func (d *didl) trackAs(id, ref string, writable bool, s subsonic.Song, parent string, l links) {
 	d.n++
-	fmt.Fprintf(&d.b, `<item id="%s" parentID="%s" restricted="1">`, esc("track/"+s.ID), esc(parent))
+	fmt.Fprintf(&d.b, `<item id="%s" parentID="%s" restricted="%s"`, esc(id), esc(parent), restricted(writable))
+	if ref != "" {
+		fmt.Fprintf(&d.b, ` refID="%s"`, esc(ref))
+	}
+	d.b.WriteString(">")
 	d.el("dc:title", s.Title)
 	d.el("upnp:class", classTrack)
 	if s.Artist != "" {
