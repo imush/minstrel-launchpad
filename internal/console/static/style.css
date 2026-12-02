@@ -127,6 +127,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 .tabs { display: flex; gap: 4px; margin: 12px 0 4px; border-bottom: 1px solid var(--line); }
 .tab { background: none; color: var(--muted); border: none; border-bottom: 2px solid transparent; border-radius: 0; padding: 6px 12px; }
 .tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--brass); }
+.tabs.pages { margin: 0 0 16px; overflow-x: auto; }
+.tabs.pages .tab { font-size: 1rem; padding: 8px 14px; white-space: nowrap; }
 fieldset { border: none; padding: 0; margin: 0; opacity: 0.6; }
 .invite { display: flex; gap: 20px; align-items: flex-start; margin-top: 16px; padding: 16px; border: 1px dashed var(--line); border-radius: 10px; }
 .invite img { background: #fff; border-radius: 8px; padding: 8px; flex: none; image-rendering: pixelated; }
@@ -205,3 +207,4 @@ button.help {
 .subsonic-accounts td:nth-child(2) { min-width: 11rem; }
 .bridge-port { align-items: center; gap: .5rem; flex-wrap: wrap; }
 .bridge-port .port-input { width: 6.5rem; }
+.inline-check.indent { margin-left: 1.6em; }

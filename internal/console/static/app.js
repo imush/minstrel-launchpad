@@ -152,6 +152,16 @@ function accessCell(d) {
     load();
   });
   td.append(' ', b);
+  // Changes on media servers (playlists) through the launchpad. Subsonic
+  // accounts have their own tick in the Subsonic column.
+  const write = el('input', { type: 'checkbox', checked: !!d.write });
+  write.addEventListener('change', async () => {
+    write.disabled = true;
+    await api('PUT', 'devices/' + d.id, { write: write.checked }).catch(alertError);
+    load();
+  });
+  td.append(el('label', { className: 'inline-check secondary', title: 'Without this, the device can only browse and play '
+    + 'UPnP media servers through the launchpad' }, write, ' can change playlists on media servers'));
   return td;
 }
 
@@ -495,14 +505,33 @@ $('refresh').addEventListener('click', async (e) => {
   setTimeout(async () => { await load().catch(() => {}); e.target.disabled = false; }, 4000);
 });
 
-for (const tab of document.querySelectorAll('.tab')) {
+for (const tab of document.querySelectorAll('.access-tab')) {
   tab.addEventListener('click', () => {
-    for (const t of document.querySelectorAll('.tab')) {
+    for (const t of document.querySelectorAll('.access-tab')) {
       t.setAttribute('aria-selected', String(t === tab));
       $('tab-' + t.dataset.tab).hidden = t !== tab;
     }
   });
 }
+
+// The console's pages: General, Media servers, Paired devices. The page
+// shown is kept in the address (#servers), so a reload stays on it.
+function showPage(name) {
+  const tabs = [...document.querySelectorAll('.page-tab')];
+  if (!tabs.some((t) => t.dataset.page === name)) name = tabs[0].dataset.page;
+  for (const t of tabs) {
+    t.setAttribute('aria-selected', String(t.dataset.page === name));
+    $('page-' + t.dataset.page).hidden = t.dataset.page !== name;
+  }
+}
+for (const tab of document.querySelectorAll('.page-tab')) {
+  tab.addEventListener('click', () => {
+    history.replaceState(null, '', '#' + tab.dataset.page);
+    showPage(tab.dataset.page);
+  });
+}
+window.addEventListener('hashchange', () => showPage(location.hash.slice(1)));
+showPage(location.hash.slice(1));
 
 $('invite-form').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -849,6 +878,19 @@ function subsonicCell(s, d) {
       load();
     });
     td.append(label);
+    // Playlist changes: only for an account given to the device, and not
+    // read-only.
+    if (a.id in grants && !a.readOnly) {
+      const write = el('input', { type: 'checkbox', checked: !!grants[a.id].write });
+      write.addEventListener('change', async () => {
+        write.disabled = true;
+        const next = { ...grants, [a.id]: { ...grants[a.id], write: write.checked } };
+        if (!write.checked) delete next[a.id].write;
+        await api('PUT', 'devices/' + d.id, { subsonic: next }).catch(alertError);
+        load();
+      });
+      td.append(el('label', { className: 'inline-check secondary indent' }, write, ' can change playlists and favorites'));
+    }
   }
   return td;
 }

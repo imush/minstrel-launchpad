@@ -387,6 +387,35 @@ rather than an error.
 - Streams handed to renderers carry per-device signed, expiring tokens.
 - Remote access goes only through the existing relay (pairing, pinned TLS).
 
+## Playlists and favorites (built 2026-12-02, branch `subsonic-playlists`)
+
+Done ahead of transcoding, as the user's "phase 2", together with the
+relay-wide write permission from phase 3:
+
+- `auth.Device.Write` (console tick "can change playlists on media
+  servers", default off; `/api/info` reports it as `device.write`). Without
+  it the relay passes only GET/HEAD/OPTIONS/SUBSCRIBE/UNSUBSCRIBE and SOAP
+  actions that only ask (Browse, Search, Get*, X_Get*), checking the action
+  in both the SOAPACTION header and the body. Anything else gets UPnP
+  error 606 and `X-Launchpad-Error: write-not-allowed`.
+- Subsonic accounts keep their own per-account tick, checked by the bridge.
+
+- A device may write to an account when its console grant has the
+  **can change playlists and favorites** tick and the account isn't
+  read-only. Others get the read-only SCPD and `restricted="1"`
+  everywhere; write actions from them answer 401.
+- CreateObject / CreateReference / DestroyObject / UpdateObject (dc:title)
+  as in the table below. Only the account's own playlists are writable;
+  others' and smart (`readonly`) playlists stay restricted.
+- Entries are `entry/<playlist>/<id>` with `refID="track/<song>"`. Subsonic
+  has only positions, so the bridge keeps ids that survive other entries
+  being removed (re-matched by song after outside changes; reset on
+  restart). That is what the app's append-then-remove reorder needs.
+- **Favorites:** a top folder (Songs, Albums, Artists from getStarred2), and
+  the starred songs listed first under Playlists as a writable playlist:
+  adding stars a track, removing unstars it.
+- Checked against Navidrome 0.64.2 (`BRIDGE_LIVE_SETTINGS` live test).
+
 ## Phase 2: transcoding pass-through
 
 - Each lossless track gets extra `res` entries next to the original,

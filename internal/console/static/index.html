@@ -48,6 +48,13 @@
   </section>
 
   <div id="console" hidden>
+    <nav class="tabs pages" role="tablist" aria-label="Sections">
+      <button role="tab" aria-selected="true" class="tab page-tab" data-page="general">General</button>
+      <button role="tab" aria-selected="false" class="tab page-tab" data-page="servers">Media servers</button>
+      <button role="tab" aria-selected="false" class="tab page-tab" data-page="devices">Paired devices</button>
+    </nav>
+
+    <div class="page" id="page-general" role="tabpanel">
     <section class="card">
       <h2>Name</h2>
       <p class="muted">What the app calls this home. Useful when a phone is paired with more than one.</p>
@@ -67,8 +74,8 @@
       <h2>Outside access</h2>
       <p class="muted">How the app reaches home when you're away.</p>
       <div class="tabs" role="tablist">
-        <button role="tab" aria-selected="true" class="tab" data-tab="direct">Direct</button>
-        <button role="tab" aria-selected="false" class="tab" data-tab="satellite">Satellite</button>
+        <button role="tab" aria-selected="true" class="tab access-tab" data-tab="direct">Direct</button>
+        <button role="tab" aria-selected="false" class="tab access-tab" data-tab="satellite">Satellite</button>
       </div>
       <div id="tab-direct">
         <p class="muted small">Forward a TCP port on your router to this launchpad (port <b class="port"></b>), then enter
@@ -109,6 +116,83 @@
       </div>
     </section>
 
+    <section class="card">
+      <h2>Compression</h2>
+      <p class="muted">The app may ask for a smaller copy of a lossless track when it's on mobile data.
+        Without it the original is sent, which is fine at home.</p>
+      <p id="tc-state"></p>
+      <table class="list" id="tc-table"><tbody id="tc-details"></tbody></table>
+      <p class="muted small" id="tc-note"></p>
+    </section>
+    </div>
+
+    <div class="page" id="page-servers" role="tabpanel" hidden>
+    <section class="card">
+      <div class="bar">
+        <h2>UPnP servers</h2>
+        <button id="refresh" class="ghost">Scan now</button>
+      </div>
+      <table class="list"><thead><tr><th>Name</th><th>Model</th><th>Address</th></tr></thead>
+        <tbody id="servers"></tbody></table>
+      <p class="muted small empty" id="no-servers">None found yet. Discovery runs every minute.</p>
+      <details>
+        <summary>Add servers discovery misses</summary>
+        <p class="muted small">Description URLs, one per line, e.g. <code>http://192.168.1.9:9791/…/desc.xml</code>.</p>
+        <form id="servers-form">
+          <textarea id="manual" rows="2" spellcheck="false" autocapitalize="off"></textarea>
+          <p class="note" id="servers-locked" hidden>Set by <code>-servers</code> / <code>LAUNCHPAD_SERVERS</code>.</p>
+          <div class="row"><button type="submit" id="servers-save">Save</button><span class="error" id="servers-error" role="alert"></span></div>
+        </form>
+      </details>
+    </section>
+
+    <section class="card" id="subsonic-card">
+      <h2>Subsonic servers</h2>
+      <p class="muted">Navidrome, Gonic, Airsonic and other servers that speak the Subsonic API. Each account you add
+        appears in the app as its own media server, with Artists, Albums, Composers, Genres and Playlists.
+        Passwords stay on the launchpad; the app never sees them.</p>
+      <p class="note" id="bridge-off" hidden>The Subsonic bridge is turned off (<code>-bridge off</code> /
+        <code>LAUNCHPAD_BRIDGE=off</code>). Accounts can be set up, but won't be served until it's on.</p>
+      <form id="bridge-port-form" class="row bridge-port">
+        <label for="bridge-port">Bridge port</label>
+        <input id="bridge-port" type="number" min="1" max="65535" inputmode="numeric" class="port-input">
+        <span id="bridge-port-help"></span>
+        <button type="submit" id="bridge-port-save" class="ghost">Save</button>
+        <span class="error" id="bridge-port-error" role="alert"></span>
+      </form>
+      <p class="note" id="bridge-port-locked" hidden>Set by <code>-bridge</code> / <code>LAUNCHPAD_BRIDGE</code>; change it there.</p>
+      <div id="subsonic-list"></div>
+      <p class="muted small empty" id="no-subsonic">None yet.</p>
+      <details id="subsonic-add">
+        <summary>Add a Subsonic server</summary>
+        <form id="subsonic-form" class="grid">
+          <label>Address
+            <input id="ss-url" required spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="http://192.168.1.5:4533">
+          </label>
+          <label>Name <span class="muted">(optional)</span>
+            <input id="ss-name" maxlength="40" autocomplete="off" placeholder="Navidrome">
+          </label>
+          <label>User
+            <input id="ss-user" required autocomplete="off" spellcheck="false" autocapitalize="off">
+          </label>
+          <label>Password
+            <input id="ss-password" type="password" required autocomplete="new-password">
+          </label>
+          <div class="row">
+            <button type="submit">Add</button>
+            <button type="button" id="ss-test" class="ghost">Test</button>
+            <span class="error" id="ss-error" role="alert"></span>
+          </div>
+          <p class="muted small" id="ss-result" role="status"></p>
+        </form>
+      </details>
+      <p class="muted small">Who can use an account: devices you tick under <b>Paired devices</b>, plus, if you choose,
+        every paired device at home or everywhere. <b>Announce on the home network</b> also shows a read-only account
+        to every DLNA app and player at home, paired or not, like any media server.</p>
+    </section>
+    </div>
+
+    <div class="page" id="page-devices" role="tabpanel" hidden>
     <section class="card">
       <h2>Pair a device</h2>
       <form id="invite-form" class="grid">
@@ -167,80 +251,11 @@
       <table class="list"><thead><tr><th>Device</th><th>Access</th><th>Video</th><th id="devices-subsonic-head" hidden>Subsonic</th><th>Paired</th><th>Last access</th><th>From</th><th></th></tr></thead>
         <tbody id="devices"></tbody></table>
       <p class="muted small empty" id="no-devices">No devices yet.</p>
+      <p class="muted small">Devices browse and play every media server here. <b>Can change playlists on media servers</b>
+        also lets a device edit playlists on servers that allow it, such as Gerbera; those servers can't tell one
+        remote device from another, so tick it only for people you trust with them.</p>
     </section>
-
-    <section class="card" id="subsonic-card">
-      <h2>Subsonic servers</h2>
-      <p class="muted">Navidrome, Gonic, Airsonic and other servers that speak the Subsonic API. Each account you add
-        appears in the app as its own media server, with Artists, Albums, Composers, Genres and Playlists.
-        Passwords stay on the launchpad; the app never sees them.</p>
-      <p class="note" id="bridge-off" hidden>The Subsonic bridge is turned off (<code>-bridge off</code> /
-        <code>LAUNCHPAD_BRIDGE=off</code>). Accounts can be set up, but won't be served until it's on.</p>
-      <form id="bridge-port-form" class="row bridge-port">
-        <label for="bridge-port">Bridge port</label>
-        <input id="bridge-port" type="number" min="1" max="65535" inputmode="numeric" class="port-input">
-        <span id="bridge-port-help"></span>
-        <button type="submit" id="bridge-port-save" class="ghost">Save</button>
-        <span class="error" id="bridge-port-error" role="alert"></span>
-      </form>
-      <p class="note" id="bridge-port-locked" hidden>Set by <code>-bridge</code> / <code>LAUNCHPAD_BRIDGE</code>; change it there.</p>
-      <div id="subsonic-list"></div>
-      <p class="muted small empty" id="no-subsonic">None yet.</p>
-      <details id="subsonic-add">
-        <summary>Add a Subsonic server</summary>
-        <form id="subsonic-form" class="grid">
-          <label>Address
-            <input id="ss-url" required spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="http://192.168.1.5:4533">
-          </label>
-          <label>Name <span class="muted">(optional)</span>
-            <input id="ss-name" maxlength="40" autocomplete="off" placeholder="Navidrome">
-          </label>
-          <label>User
-            <input id="ss-user" required autocomplete="off" spellcheck="false" autocapitalize="off">
-          </label>
-          <label>Password
-            <input id="ss-password" type="password" required autocomplete="new-password">
-          </label>
-          <div class="row">
-            <button type="submit">Add</button>
-            <button type="button" id="ss-test" class="ghost">Test</button>
-            <span class="error" id="ss-error" role="alert"></span>
-          </div>
-          <p class="muted small" id="ss-result" role="status"></p>
-        </form>
-      </details>
-      <p class="muted small">Who can use an account: devices you tick under <b>Paired devices</b>, plus, if you choose,
-        every paired device at home or everywhere. <b>Announce on the home network</b> also shows a read-only account
-        to every DLNA app and player at home, paired or not, like any media server.</p>
-    </section>
-
-    <section class="card">
-      <h2>Compression</h2>
-      <p class="muted">The app may ask for a smaller copy of a lossless track when it's on mobile data.
-        Without it the original is sent, which is fine at home.</p>
-      <p id="tc-state"></p>
-      <table class="list" id="tc-table"><tbody id="tc-details"></tbody></table>
-      <p class="muted small" id="tc-note"></p>
-    </section>
-
-    <section class="card">
-      <div class="bar">
-        <h2>Media servers</h2>
-        <button id="refresh" class="ghost">Scan now</button>
-      </div>
-      <table class="list"><thead><tr><th>Name</th><th>Model</th><th>Address</th></tr></thead>
-        <tbody id="servers"></tbody></table>
-      <p class="muted small empty" id="no-servers">None found yet. Discovery runs every minute.</p>
-      <details>
-        <summary>Add servers discovery misses</summary>
-        <p class="muted small">Description URLs, one per line, e.g. <code>http://192.168.1.9:9791/…/desc.xml</code>.</p>
-        <form id="servers-form">
-          <textarea id="manual" rows="2" spellcheck="false" autocapitalize="off"></textarea>
-          <p class="note" id="servers-locked" hidden>Set by <code>-servers</code> / <code>LAUNCHPAD_SERVERS</code>.</p>
-          <div class="row"><button type="submit" id="servers-save">Save</button><span class="error" id="servers-error" role="alert"></span></div>
-        </form>
-      </details>
-    </section>
+    </div>
 
     <p class="muted small foot">Certificate fingerprint <code id="fingerprint"></code><br>
       <span id="build"></span></p>
