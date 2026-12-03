@@ -140,30 +140,96 @@ function deviceName(s, id) {
   return s.devices.find((d) => d.id === id)?.name ?? 'a removed device';
 }
 
-// Listen, or Share: may invite others (who can only listen) from the app.
-function accessCell(d) {
-  const td = cell(d.share ? 'Listen and invite' : 'Listen', 'Access');
-  const b = document.createElement('button');
-  b.className = 'ghost small';
-  b.textContent = d.share ? 'Stop inviting' : 'Allow inviting';
-  b.addEventListener('click', async () => {
-    b.disabled = true;
-    await api('PUT', 'devices/' + d.id, { share: !d.share }).catch(alertError);
-    load();
+// Permissions beyond listening, as codes: I (invite), W (write to media
+// servers), S (some Subsonic account). Tapping them opens the dialog.
+function permCodes(s, d) {
+  const codes = [];
+  if (d.share) codes.push(['I', 'can invite others']);
+  if (d.write) codes.push(['W', 'can change playlists on media servers']);
+  const granted = subsonicAccounts(s).filter(({ a }) => d.subsonic && a.id in d.subsonic);
+  if (granted.length) {
+    const writes = granted.filter(({ a }) => d.subsonic[a.id].write && !a.readOnly).length;
+    codes.push(['S', granted.map(({ a }) => a.shown).join(', ') + (writes ? ' (' + writes + ' with playlist changes)' : '')]);
+  }
+  return codes;
+}
+
+function permCell(s, d) {
+  const td = cell('', 'Permissions');
+  const codes = permCodes(s, d);
+  const b = el('button', {
+    type: 'button', className: 'ghost small perm-codes',
+    title: codes.length ? codes.map(([, t]) => t).join('; ') : 'listen only',
+    textContent: codes.length ? codes.map(([c]) => c).join('·') : 'Listen only',
   });
-  td.append(' ', b);
-  // Changes on media servers (playlists) through the launchpad. Subsonic
-  // accounts have their own tick in the Subsonic column.
-  const write = el('input', { type: 'checkbox', checked: !!d.write });
-  write.addEventListener('change', async () => {
-    write.disabled = true;
-    await api('PUT', 'devices/' + d.id, { write: write.checked }).catch(alertError);
-    load();
-  });
-  td.append(el('label', { className: 'inline-check secondary', title: 'Without this, the device can only browse and play '
-    + 'UPnP media servers through the launchpad' }, write, ' can change playlists on media servers'));
+  b.setAttribute('aria-label', 'Permissions: ' + b.title + '. Change');
+  b.addEventListener('click', () => openPermissions(s, d));
+  td.append(b);
   return td;
 }
+
+// The permissions dialog edits a copy; Confirm saves it in one request,
+// Cancel (or Escape) drops it.
+let permEditing = null;
+
+function openPermissions(s, d) {
+  permEditing = { id: d.id, subsonic: structuredClone(d.subsonic || {}) };
+  $('perm-device').textContent = d.label ? d.label + ' · ' + d.name : d.name;
+  $('perm-share').checked = !!d.share;
+  $('perm-write').checked = !!d.write;
+  $('perm-error').textContent = '';
+  const accounts = subsonicAccounts(s);
+  $('perm-subsonic').hidden = accounts.length === 0;
+  const list = $('perm-accounts');
+  list.replaceChildren();
+  for (const { a } of accounts) {
+    const use = el('input', { type: 'checkbox', checked: a.id in permEditing.subsonic });
+    const write = el('input', { type: 'checkbox', checked: !!permEditing.subsonic[a.id]?.write });
+    const open = a.default === 'remote' ? 'everyone' : (a.default === 'lan' || a.announce) ? 'everyone at home' : '';
+    const writeRow = el('label', { className: 'check indent' }, write,
+      ' ' + (a.readOnly ? 'can change playlists and favorites (the account is read-only)' : 'can change playlists and favorites'));
+    const sync = () => {
+      write.disabled = !use.checked || a.readOnly;
+      if (!use.checked) write.checked = false;
+      writeRow.classList.toggle('muted', write.disabled);
+    };
+    use.addEventListener('change', sync);
+    sync();
+    list.append(el('div', { className: 'perm-account' },
+      el('label', { className: 'check' }, use, ' ' + a.shown + (open ? ' (also open to ' + open + ')' : '')),
+      writeRow));
+    list.lastChild.dataset.account = a.id;
+    list.lastChild._inputs = { use, write };
+  }
+  $('perm-dialog').showModal();
+}
+
+$('perm-cancel').addEventListener('click', () => $('perm-dialog').close());
+$('perm-dialog').addEventListener('close', () => { permEditing = null; });
+$('perm-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!permEditing) return;
+  const subsonic = {};
+  for (const row of $('perm-accounts').children) {
+    const { use, write } = row._inputs;
+    if (!use.checked) continue;
+    subsonic[row.dataset.account] = { ...(permEditing.subsonic[row.dataset.account] || {}) };
+    if (write.checked && !write.disabled) subsonic[row.dataset.account].write = true;
+    else delete subsonic[row.dataset.account].write;
+  }
+  const body = { share: $('perm-share').checked, write: $('perm-write').checked };
+  if (!$('perm-subsonic').hidden) body.subsonic = subsonic;
+  $('perm-confirm').disabled = true;
+  try {
+    await api('PUT', 'devices/' + permEditing.id, body);
+    $('perm-dialog').close();
+    load();
+  } catch (x) {
+    $('perm-error').textContent = x.message;
+  } finally {
+    $('perm-confirm').disabled = false;
+  }
+});
 
 // Whose device this is. Devices report their own name at pairing and
 // several report the same one ("Android phone"), so the label leads and
@@ -331,9 +397,8 @@ function render(s) {
     const from = d.lastAddr ? (isLAN(d.lastAddr) ? 'home network' : 'outside') : '';
     tr.append(
       nameCell(s, d),
-      accessCell(d),
+      permCell(s, d),
       videoCell(s, d),
-      ...(subsonicAccounts(s).length ? [subsonicCell(s, d)] : []),
       cell(dateFmt.format(new Date(d.created)), 'Paired'),
       cell(ago(d.lastSeen), 'Last access', d.lastSeen ? timeFmt.format(new Date(d.lastSeen)) : ''),
       cell(d.lastAddr || '—', 'From', from),
@@ -347,7 +412,6 @@ function render(s) {
     return tr;
   }));
 
-  $('devices-subsonic-head').hidden = subsonicAccounts(s).length === 0;
   renderSubsonic(s);
   renderTranscoding(s.transcode || {});
 
@@ -860,40 +924,6 @@ function statusLine(a) {
   return el('span', { className: 'secondary status ok', textContent: parts.join(' · ') });
 }
 
-// Which Subsonic accounts a paired device was given, beyond those open to
-// every device.
-function subsonicCell(s, d) {
-  const td = cell('', 'Subsonic');
-  const grants = d.subsonic || {};
-  for (const { a } of subsonicAccounts(s)) {
-    const box = el('input', { type: 'checkbox', checked: a.id in grants });
-    const open = a.default === 'remote' ? 'everyone' : (a.default === 'lan' || a.announce) ? 'everyone at home' : '';
-    const label = el('label', { className: 'inline-check secondary' }, box, ' ' + a.shown + (open ? ' (also ' + open + ')' : ''));
-    box.addEventListener('change', async () => {
-      box.disabled = true;
-      const next = { ...grants };
-      if (box.checked) next[a.id] = grants[a.id] || {};
-      else delete next[a.id];
-      await api('PUT', 'devices/' + d.id, { subsonic: next }).catch(alertError);
-      load();
-    });
-    td.append(label);
-    // Playlist changes: only for an account given to the device, and not
-    // read-only.
-    if (a.id in grants && !a.readOnly) {
-      const write = el('input', { type: 'checkbox', checked: !!grants[a.id].write });
-      write.addEventListener('change', async () => {
-        write.disabled = true;
-        const next = { ...grants, [a.id]: { ...grants[a.id], write: write.checked } };
-        if (!write.checked) delete next[a.id].write;
-        await api('PUT', 'devices/' + d.id, { subsonic: next }).catch(alertError);
-        load();
-      });
-      td.append(el('label', { className: 'inline-check secondary indent' }, write, ' can change playlists and favorites'));
-    }
-  }
-  return td;
-}
 
 $('subsonic-form').addEventListener('submit', async (e) => {
   e.preventDefault();

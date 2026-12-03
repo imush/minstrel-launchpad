@@ -248,13 +248,34 @@
 
     <section class="card">
       <h2>Paired devices</h2>
-      <table class="list"><thead><tr><th>Device</th><th>Access</th><th>Video</th><th id="devices-subsonic-head" hidden>Subsonic</th><th>Paired</th><th>Last access</th><th>From</th><th></th></tr></thead>
+      <table class="list"><thead><tr><th>Device</th><th>Permissions</th><th>Video</th><th>Paired</th><th>Last access</th><th>From</th><th></th></tr></thead>
         <tbody id="devices"></tbody></table>
       <p class="muted small empty" id="no-devices">No devices yet.</p>
-      <p class="muted small">Devices browse and play every media server here. <b>Can change playlists on media servers</b>
-        also lets a device edit playlists on servers that allow it, such as Gerbera; those servers can't tell one
-        remote device from another, so tick it only for people you trust with them.</p>
+      <p class="muted small">Every device can browse and play the media servers here. Beyond that, under
+        <b>Permissions</b>: <b>I</b> can invite others from the app, <b>W</b> can change playlists on media servers,
+        <b>S</b> has Subsonic accounts. Tap them to change.</p>
     </section>
+
+    <dialog id="perm-dialog" aria-labelledby="perm-title">
+      <form id="perm-form" method="dialog">
+        <h2 id="perm-title">Permissions</h2>
+        <p class="muted small" id="perm-device"></p>
+        <label class="check"><input id="perm-share" type="checkbox"> <span><b>I</b> · Can invite others from the app
+          <span class="note-inline">They can only listen, and you see them here.</span></span></label>
+        <label class="check"><input id="perm-write" type="checkbox"> <span><b>W</b> · Can change playlists on media servers
+          <span class="note-inline">On servers that allow it, such as Gerbera. Those servers can't tell one remote
+          device from another, so tick it only for people you trust with them.</span></span></label>
+        <fieldset id="perm-subsonic">
+          <legend><b>S</b> · Subsonic accounts</legend>
+          <div id="perm-accounts"></div>
+        </fieldset>
+        <div class="row">
+          <button type="submit" id="perm-confirm" value="confirm">Confirm</button>
+          <button type="button" id="perm-cancel" class="ghost">Cancel</button>
+          <span class="error" id="perm-error" role="alert"></span>
+        </div>
+      </form>
+    </dialog>
     </div>
 
     <p class="muted small foot">Certificate fingerprint <code id="fingerprint"></code><br>
