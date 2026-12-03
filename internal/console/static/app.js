@@ -159,8 +159,8 @@ function permCell(s, d) {
   const codes = permCodes(s, d);
   const b = el('button', {
     type: 'button', className: 'ghost small perm-codes',
-    title: codes.length ? codes.map(([, t]) => t).join('; ') : 'listen only',
-    textContent: codes.length ? codes.map(([c]) => c).join('·') : 'Listen only',
+    title: codes.length ? codes.map(([, t]) => t).join('; ') : 'no permissions beyond browsing and playing',
+    textContent: codes.length ? codes.map(([c]) => c).join('·') : 'None',
   });
   b.setAttribute('aria-label', 'Permissions: ' + b.title + '. Change');
   b.addEventListener('click', () => openPermissions(s, d));
