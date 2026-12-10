@@ -248,31 +248,47 @@
 
     <section class="card">
       <h2>Paired devices</h2>
-      <table class="list"><thead><tr><th>Device</th><th>Permissions</th><th>Video</th><th>Paired</th><th>Last access</th><th>From</th><th></th></tr></thead>
+      <table class="list devices"><thead><tr><th>Device</th><th>Permissions</th><th>Last access</th></tr></thead>
         <tbody id="devices"></tbody></table>
       <p class="muted small empty" id="no-devices">No devices yet.</p>
       <p class="muted small">Every device can browse and play the media servers here. Beyond that, under
         <b>Permissions</b>: <b>I</b> can invite others from the app, <b>W</b> can change playlists on media servers,
-        <b>S</b> has Subsonic accounts. Tap them to change.</p>
+        <b>S</b> has Subsonic accounts. Tap a device for its details, to rename it, change what it may do, or revoke it.</p>
     </section>
 
-    <dialog id="perm-dialog" aria-labelledby="perm-title">
-      <form id="perm-form" method="dialog">
-        <h2 id="perm-title">Permissions</h2>
-        <p class="muted small" id="perm-device"></p>
-        <label class="check"><input id="perm-share" type="checkbox"> <span><b>I</b> · Can invite others from the app
-          <span class="note-inline">They can only listen, and you see them here.</span></span></label>
-        <label class="check"><input id="perm-write" type="checkbox"> <span><b>W</b> · Can change playlists on media servers
-          <span class="note-inline">On servers that allow it, such as Gerbera. Those servers can't tell one remote
-          device from another, so tick it only for people you trust with them.</span></span></label>
-        <fieldset id="perm-subsonic">
-          <legend><b>S</b> · Subsonic accounts</legend>
-          <div id="perm-accounts"></div>
+    <dialog id="device-dialog" aria-labelledby="dev-title">
+      <form id="device-form" method="dialog">
+        <h2 id="dev-title">Device</h2>
+        <dl class="dev-facts" id="dev-facts"></dl>
+        <label>Whose device
+          <input id="dev-label" maxlength="64" placeholder="Whose is it?">
+          <span class="note-inline">Shown here instead of the name the device reported.</span>
+        </label>
+        <label>Video away from home
+          <select id="dev-video">
+            <option value="">Home network only</option>
+            <option value="direct">Also from outside</option>
+            <option value="satellite">Also via satellite</option>
+          </select>
+        </label>
+        <label class="check" id="dev-video-also-row"><input id="dev-video-also" type="checkbox"> <span id="dev-video-also-text"></span></label>
+        <fieldset>
+          <legend>Permissions</legend>
+          <label class="check"><input id="perm-share" type="checkbox"> <span><b>I</b> · Can invite others from the app
+            <span class="note-inline">They can only listen, and you see them here.</span></span></label>
+          <label class="check"><input id="perm-write" type="checkbox"> <span><b>W</b> · Can change playlists on media servers
+            <span class="note-inline">On servers that allow it, such as Gerbera. Those servers can't tell one remote
+            device from another, so tick it only for people you trust with them.</span></span></label>
+          <div id="perm-subsonic">
+            <p class="sub-legend"><b>S</b> · Subsonic accounts</p>
+            <div id="perm-accounts"></div>
+          </div>
         </fieldset>
         <div class="row">
-          <button type="submit" id="perm-confirm" value="confirm">Confirm</button>
-          <button type="button" id="perm-cancel" class="ghost">Cancel</button>
-          <span class="error" id="perm-error" role="alert"></span>
+          <button type="submit" id="dev-save" value="save">Save</button>
+          <button type="button" id="dev-cancel" class="ghost">Cancel</button>
+          <span class="error" id="dev-error" role="alert"></span>
+          <button type="button" id="dev-revoke" class="danger push-right">Revoke</button>
         </div>
       </form>
     </dialog>

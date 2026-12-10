@@ -210,13 +210,23 @@ button.help {
 
 /* Permissions: codes in the device list, details in a dialog. */
 .perm-codes { font-weight: 600; letter-spacing: 0.04em; }
-dialog#perm-dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text);
+dialog#device-dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text);
   padding: 20px; width: min(520px, calc(100vw - 32px)); box-sizing: border-box; }
-dialog#perm-dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
-dialog#perm-dialog h2 { margin-top: 0; }
-dialog#perm-dialog .check { display: flex; gap: 8px; align-items: flex-start; margin: 10px 0; }
-dialog#perm-dialog .check input { width: auto; margin-top: 3px; flex: none; }
-dialog#perm-dialog .check.indent { margin-left: 26px; }
-dialog#perm-dialog .note-inline { display: block; color: var(--muted); font-size: 13px; }
-dialog#perm-dialog fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 14px 0; padding: 4px 12px; }
-dialog#perm-dialog .row { margin-top: 16px; }
+dialog#device-dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
+dialog#device-dialog h2 { margin-top: 0; }
+dialog#device-dialog .check { display: flex; gap: 8px; align-items: flex-start; margin: 10px 0; }
+dialog#device-dialog .check input { width: auto; margin-top: 3px; flex: none; }
+dialog#device-dialog .check.indent { margin-left: 26px; }
+dialog#device-dialog .note-inline { display: block; color: var(--muted); font-size: 13px; }
+dialog#device-dialog fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 14px 0; padding: 4px 12px; }
+dialog#device-dialog .row { margin-top: 16px; }
+dialog#device-dialog > form > label { display: block; margin: 12px 0 0; }
+dialog#device-dialog .sub-legend { margin: 10px 0 0; }
+dialog#device-dialog .push-right { margin-left: auto; }
+.dev-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0 0 8px; font-size: 14px; }
+.dev-facts dt { color: var(--muted); }
+.dev-facts dd { margin: 0; overflow-wrap: anywhere; }
+.list.devices tbody tr { cursor: pointer; }
+.list.devices tbody tr:hover td, .list.devices tbody tr:focus-visible td { background: rgba(127, 127, 127, 0.08); }
+.list.devices tbody tr:focus-visible { outline: 2px solid var(--link); outline-offset: -2px; }
+.dev-facts .secondary { display: block; color: var(--muted); font-size: 12.5px; }

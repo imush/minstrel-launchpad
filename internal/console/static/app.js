@@ -99,6 +99,7 @@ function ago(iso) {
   const s = (Date.now() - new Date(iso)) / 1000;
   if (s < 90) return 'just now';
   if (s < 3600) return Math.round(s / 60) + ' minutes ago';
+  if (s < 5400) return 'an hour ago';
   if (s < 86400 * 2) return Math.round(s / 3600) + ' hours ago';
   if (s < 86400 * 30) return Math.round(s / 86400) + ' days ago';
   return dateFmt.format(new Date(iso));
@@ -137,7 +138,8 @@ function button(text, onClick) {
 
 // A device's name from its id, for "invited by"; it may since be revoked.
 function deviceName(s, id) {
-  return s.devices.find((d) => d.id === id)?.name ?? 'a removed device';
+  const d = s.devices.find((x) => x.id === id);
+  return d ? (d.label || d.name) : 'a removed device';
 }
 
 // Permissions beyond listening, as codes: I (invite), W (write to media
@@ -154,37 +156,57 @@ function permCodes(s, d) {
   return codes;
 }
 
-function permCell(s, d) {
-  const td = cell('', 'Permissions');
+function permText(s, d) {
   const codes = permCodes(s, d);
-  const b = el('button', {
-    type: 'button', className: 'ghost small perm-codes',
-    title: codes.length ? codes.map(([, t]) => t).join('; ') : 'no permissions beyond browsing and playing',
-    textContent: codes.length ? codes.map(([c]) => c).join('·') : 'None',
-  });
-  b.setAttribute('aria-label', 'Permissions: ' + b.title + '. Change');
-  b.addEventListener('click', () => openPermissions(s, d));
-  td.append(b);
+  const td = cell(codes.length ? codes.map(([c]) => c).join('·') : 'None', 'Permissions');
+  td.className = 'perm-codes';
+  td.title = codes.length ? codes.map(([, t]) => t).join('; ') : 'no permissions beyond browsing and playing';
   return td;
 }
 
-// The permissions dialog edits a copy; Confirm saves it in one request,
-// Cancel (or Escape) drops it.
-let permEditing = null;
+// The device dialog shows everything known about a device and edits a
+// copy; Save sends what changed in one request, Cancel (or Escape) drops it.
+let devEditing = null;
 
-function openPermissions(s, d) {
-  permEditing = { id: d.id, subsonic: structuredClone(d.subsonic || {}) };
-  $('perm-device').textContent = d.label ? d.label + ' · ' + d.name : d.name;
+function fact(term, value, secondary) {
+  const dd = el('dd', {}, value);
+  if (secondary) dd.append(el('span', { className: 'secondary' }, secondary));
+  return [el('dt', {}, term), dd];
+}
+
+function openDevice(s, d) {
+  devEditing = { d, subsonic: structuredClone(d.subsonic || {}) };
+  $('dev-title').textContent = d.label || d.name;
+  const kids = subShares(s, d.id);
+  const where = d.lastAddr ? (isLAN(d.lastAddr) ? 'home network' : 'outside') : '';
+  $('dev-facts').replaceChildren(
+    ...fact('Reported name', d.name),
+    ...fact('Paired', timeFmt.format(new Date(d.created)),
+      d.invitedBy ? 'invited by ' + deviceName(s, d.invitedBy) : 'from this console'),
+    ...fact('Last access', ago(d.lastSeen), d.lastSeen ? timeFmt.format(new Date(d.lastSeen)) : ''),
+    ...(d.lastAddr ? fact('From', d.lastAddr, where) : []),
+    ...(kids.length ? fact('Invited through it', kids.length + (kids.length === 1 ? ' device: ' : ' devices: ')
+      + kids.map((id) => deviceName(s, id)).join(', ')) : []),
+    ...fact('ID', d.id),
+  );
+  $('dev-label').value = d.label || '';
+  $('dev-video').value = d.video || '';
+  $('dev-video-also').checked = false;
+  $('dev-video-also-row').hidden = kids.length === 0;
+  $('dev-video-also-text').textContent = 'Same video setting for the ' + kids.length
+    + (kids.length === 1 ? ' device' : ' devices') + ' invited through it';
   $('perm-share').checked = !!d.share;
   $('perm-write').checked = !!d.write;
-  $('perm-error').textContent = '';
+  $('dev-error').textContent = '';
+  $('dev-revoke').textContent = 'Revoke';
+  delete $('dev-revoke').dataset.armed;
   const accounts = subsonicAccounts(s);
   $('perm-subsonic').hidden = accounts.length === 0;
   const list = $('perm-accounts');
   list.replaceChildren();
   for (const { a } of accounts) {
-    const use = el('input', { type: 'checkbox', checked: a.id in permEditing.subsonic });
-    const write = el('input', { type: 'checkbox', checked: !!permEditing.subsonic[a.id]?.write });
+    const use = el('input', { type: 'checkbox', checked: a.id in devEditing.subsonic });
+    const write = el('input', { type: 'checkbox', checked: !!devEditing.subsonic[a.id]?.write });
     const open = a.default === 'remote' ? 'everyone' : (a.default === 'lan' || a.announce) ? 'everyone at home' : '';
     const writeRow = el('label', { className: 'check indent' }, write,
       ' ' + (a.readOnly ? 'can change playlists and favorites (the account is read-only)' : 'can change playlists and favorites'));
@@ -201,89 +223,73 @@ function openPermissions(s, d) {
     list.lastChild.dataset.account = a.id;
     list.lastChild._inputs = { use, write };
   }
-  $('perm-dialog').showModal();
+  $('device-dialog').showModal();
 }
 
-$('perm-cancel').addEventListener('click', () => $('perm-dialog').close());
-$('perm-dialog').addEventListener('close', () => { permEditing = null; });
-$('perm-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  if (!permEditing) return;
-  const subsonic = {};
-  for (const row of $('perm-accounts').children) {
-    const { use, write } = row._inputs;
-    if (!use.checked) continue;
-    subsonic[row.dataset.account] = { ...(permEditing.subsonic[row.dataset.account] || {}) };
-    if (write.checked && !write.disabled) subsonic[row.dataset.account].write = true;
-    else delete subsonic[row.dataset.account].write;
+$('dev-cancel').addEventListener('click', () => $('device-dialog').close());
+$('device-dialog').addEventListener('close', () => { devEditing = null; });
+$('dev-revoke').addEventListener('click', async () => {
+  const b = $('dev-revoke');
+  if (!devEditing) return;
+  if (!b.dataset.armed) {
+    b.dataset.armed = '1';
+    b.textContent = 'Revoke? Tap again';
+    return;
   }
-  const body = { share: $('perm-share').checked, write: $('perm-write').checked };
-  if (!$('perm-subsonic').hidden) body.subsonic = subsonic;
-  $('perm-confirm').disabled = true;
+  b.disabled = true;
   try {
-    await api('PUT', 'devices/' + permEditing.id, body);
-    $('perm-dialog').close();
+    await api('DELETE', 'devices/' + devEditing.d.id);
+    $('device-dialog').close();
     load();
   } catch (x) {
-    $('perm-error').textContent = x.message;
+    $('dev-error').textContent = x.message;
   } finally {
-    $('perm-confirm').disabled = false;
+    b.disabled = false;
+  }
+});
+$('device-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!devEditing) return;
+  const d = devEditing.d;
+  const body = {};
+  const label = $('dev-label').value.trim();
+  if (label !== (d.label || '')) body.label = label;
+  if ($('dev-video').value !== (d.video || '') || $('dev-video-also').checked) {
+    body.video = $('dev-video').value;
+    body.recursive = $('dev-video-also').checked;
+  }
+  if ($('perm-share').checked !== !!d.share) body.share = $('perm-share').checked;
+  if ($('perm-write').checked !== !!d.write) body.write = $('perm-write').checked;
+  if (!$('perm-subsonic').hidden) {
+    const subsonic = {};
+    for (const row of $('perm-accounts').children) {
+      const { use, write } = row._inputs;
+      if (!use.checked) continue;
+      subsonic[row.dataset.account] = { ...(devEditing.subsonic[row.dataset.account] || {}) };
+      if (write.checked && !write.disabled) subsonic[row.dataset.account].write = true;
+      else delete subsonic[row.dataset.account].write;
+    }
+    if (JSON.stringify(subsonic) !== JSON.stringify(d.subsonic || {})) body.subsonic = subsonic;
+  }
+  if (Object.keys(body).length === 0) { $('device-dialog').close(); return; }
+  $('dev-save').disabled = true;
+  try {
+    await api('PUT', 'devices/' + d.id, body);
+    $('device-dialog').close();
+    load();
+  } catch (x) {
+    $('dev-error').textContent = x.message;
+  } finally {
+    $('dev-save').disabled = false;
   }
 });
 
 // Whose device this is. Devices report their own name at pairing and
 // several report the same one ("Android phone"), so the label leads and
 // the reported name goes underneath.
-function nameCell(s, d) {
-  const td = cell(d.label || d.name, null, [
-    d.label && d.label !== d.name ? d.name : '',
-    d.invitedBy ? 'invited by ' + deviceName(s, d.invitedBy) : '',
-    'id ' + d.id,
-  ].filter(Boolean).join(' \u00b7 '));
-  const b = document.createElement('button');
-  b.className = 'ghost small';
-  b.textContent = d.label ? 'Rename' : 'Say whose';
-  b.addEventListener('click', () => editLabel(td, d));
-  td.append(' ', b);
-  return td;
+function nameText(d) {
+  return cell(d.label || d.name, null, d.label && d.label !== d.name ? d.name : '');
 }
-
-// Swaps the cell for a field. Enter or leaving it saves, Escape puts it
-// back, and an empty value clears the label.
-function editLabel(td, d) {
-  const input = document.createElement('input');
-  input.type = 'text';
-  input.value = d.label || '';
-  input.placeholder = 'Whose is it?';
-  input.setAttribute('aria-label', 'Whose device this is');
-  let done = false;
-  const save = async () => {
-    if (done) return;
-    done = true;
-    const label = input.value.trim();
-    if (label !== (d.label || '')) {
-      await api('PUT', 'devices/' + d.id, { label }).catch(alertError);
-    }
-    load();
-  };
-  input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') save();
-    if (e.key === 'Escape') { done = true; load(); }
-  });
-  input.addEventListener('blur', save);
-  td.replaceChildren(input);
-  input.focus();
-  input.select();
-}
-
-// How far from home a device may download video. A film is about a
-// gigabyte an hour: direct spends the home connection, the satellite
-// spends a relay the owner pays for. Music is unaffected either way.
-const videoChoices = [
-  ['', 'Home network only'],
-  ['direct', 'Also from outside'],
-  ['satellite', 'Also via satellite'],
-];
 
 // Devices invited through this one, however far down.
 function subShares(s, id) {
@@ -300,42 +306,6 @@ function subShares(s, id) {
     queue.push(...(byParent.get(next) || []));
   }
   return out;
-}
-
-function videoCell(s, d) {
-  const td = cell('', 'Video');
-  const sel = document.createElement('select');
-  sel.className = 'small';
-  sel.setAttribute('aria-label', 'How far from home ' + (d.label || d.name) + ' may fetch video');
-  for (const [value, text] of videoChoices) {
-    const o = document.createElement('option');
-    o.value = value;
-    o.textContent = text;
-    o.selected = (d.video || '') === value;
-    sel.append(o);
-  }
-  // Only shown where it can mean something: a device nobody was invited
-  // through has no sub-shares to apply it to.
-  const kids = subShares(s, d.id);
-  let also = null;
-  if (kids.length > 0) {
-    const label = document.createElement('label');
-    label.className = 'secondary inline-check';
-    also = document.createElement('input');
-    also.type = 'checkbox';
-    label.append(also, document.createTextNode(
-      ' and the ' + kids.length + (kids.length === 1 ? ' device' : ' devices') + ' invited through it'));
-    td.append(sel, label);
-  } else {
-    td.append(sel);
-  }
-  sel.addEventListener('change', async () => {
-    sel.disabled = true;
-    await api('PUT', 'devices/' + d.id, { video: sel.value, recursive: !!(also && also.checked) })
-      .catch(alertError);
-    load();
-  });
-  return td;
 }
 
 function fill(tbody, empty, rows) {
@@ -393,22 +363,14 @@ function render(s) {
   if (invitation && !s.invitations.some((i) => i.id === invitation.id)) hideInvitation();
 
   fill('devices', 'no-devices', s.devices.map((d) => {
-    const tr = document.createElement('tr');
-    const from = d.lastAddr ? (isLAN(d.lastAddr) ? 'home network' : 'outside') : '';
-    tr.append(
-      nameCell(s, d),
-      permCell(s, d),
-      videoCell(s, d),
-      cell(dateFmt.format(new Date(d.created)), 'Paired'),
-      cell(ago(d.lastSeen), 'Last access', d.lastSeen ? timeFmt.format(new Date(d.lastSeen)) : ''),
-      cell(d.lastAddr || '—', 'From', from),
-      button('Revoke', async (b) => {
-        if (!confirmInline(b, 'Revoke?')) return;
-        b.disabled = true;
-        await api('DELETE', 'devices/' + d.id).catch(alertError);
-        load();
-      }),
-    );
+    const tr = el('tr', { tabIndex: 0 });
+    tr.setAttribute('aria-label', (d.label || d.name) + ': details and changes');
+    tr.append(nameText(d), permText(s, d),
+      cell(ago(d.lastSeen), 'Last access', d.lastAddr ? (isLAN(d.lastAddr) ? 'home network' : 'outside') : ''));
+    tr.addEventListener('click', () => openDevice(s, d));
+    tr.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDevice(s, d); }
+    });
     return tr;
   }));
 
