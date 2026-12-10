@@ -13,7 +13,8 @@ services:
     container_name: launchpad
     # Host networking is required: the launchpad finds media servers with SSDP
     # multicast, which does not cross a Docker bridge network. It also means
-    # ports 7443 and 7444 are used directly, with nothing to map.
+    # ports 7443, 7444 and 7445 (the Subsonic bridge) are used directly, with
+    # nothing to map.
     network_mode: host
     volumes:
       # Keys, paired devices and settings. Must be a path you choose: an
