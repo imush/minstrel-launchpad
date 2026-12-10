@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -111,13 +112,27 @@ type Device struct {
 	ID        string     `json:"id"`
 	Name      string     `json:"name"`
 	TokenHash string     `json:"tokenHash"`
-	Label     string     `json:"label,omitempty"`     // from the invitation it was paired with
-	Share     bool       `json:"share,omitempty"`     // may invite others from the app
-	Video     VideoReach `json:"video,omitempty"`     // how far from home it may fetch video
-	InvitedBy string     `json:"invitedBy,omitempty"` // the device whose invitation it used; empty for the console
-	Created   time.Time  `json:"created"`
-	LastSeen  time.Time  `json:"lastSeen,omitzero"`
-	LastAddr  string     `json:"lastAddr,omitempty"` // IP it last connected from
+	Label     string     `json:"label,omitempty"` // from the invitation it was paired with
+	Share     bool       `json:"share,omitempty"` // may invite others from the app
+	Video     VideoReach `json:"video,omitempty"` // how far from home it may fetch video
+	// Write lets the device change things on media servers through the
+	// relay (playlists, mostly); without it only browsing and searching
+	// get through. Subsonic accounts have their own write tick.
+	Write     bool      `json:"write,omitempty"`
+	InvitedBy string    `json:"invitedBy,omitempty"` // the device whose invitation it used; empty for the console
+	Created   time.Time `json:"created"`
+	LastSeen  time.Time `json:"lastSeen,omitzero"`
+	LastAddr  string    `json:"lastAddr,omitempty"` // IP it last connected from
+	// Subsonic are the Subsonic accounts given to this device on the
+	// console, by account id, beyond those open to every device.
+	Subsonic map[string]SubsonicGrant `json:"subsonic,omitempty"`
+}
+
+// SubsonicGrant is what a device may do with a Subsonic account it was
+// given. Browsing and playing come with the grant itself.
+type SubsonicGrant struct {
+	// Write allows playlist changes, on accounts that aren't read-only.
+	Write bool `json:"write,omitempty"`
 }
 
 // Invitation is a pairing code not yet used.
@@ -314,6 +329,39 @@ func (s *Store) Devices() []Device {
 	return out
 }
 
+// Device returns the device with id.
+func (s *Store) Device(id string) (Device, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, d := range s.devices {
+		if d.ID == id {
+			return *d, true
+		}
+	}
+	return Device{}, false
+}
+
+// SetSubsonic replaces the Subsonic accounts given to a device, reporting
+// whether there was one.
+func (s *Store) SetSubsonic(id string, grants map[string]SubsonicGrant) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := slices.IndexFunc(s.devices, func(d *Device) bool { return d.ID == id })
+	if i < 0 {
+		return false, nil
+	}
+	if len(grants) == 0 {
+		grants = nil
+	}
+	was := s.devices[i].Subsonic
+	s.devices[i].Subsonic = maps.Clone(grants)
+	if err := s.save(); err != nil {
+		s.devices[i].Subsonic = was
+		return false, err
+	}
+	return true, nil
+}
+
 // Revoke removes the device with id, reporting whether there was one.
 func (s *Store) Revoke(id string) (bool, error) { return s.revoke(id, nil) }
 
@@ -349,6 +397,26 @@ func (s *Store) SetShare(id string, share bool) (bool, error) {
 	s.devices[i].Share = share
 	if err := s.save(); err != nil {
 		s.devices[i].Share = !share
+		return false, err
+	}
+	return true, nil
+}
+
+// SetWrite lets the device with id change things on media servers through
+// the relay, or stops it, reporting whether there was one.
+func (s *Store) SetWrite(id string, write bool) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := slices.IndexFunc(s.devices, func(d *Device) bool { return d.ID == id })
+	if i < 0 {
+		return false, nil
+	}
+	if s.devices[i].Write == write {
+		return true, nil
+	}
+	s.devices[i].Write = write
+	if err := s.save(); err != nil {
+		s.devices[i].Write = !write
 		return false, err
 	}
 	return true, nil

@@ -166,11 +166,11 @@ func TestRelayDescription(t *testing.T) {
 
 func TestRelaySOAP(t *testing.T) {
 	h, reg, origin, token := setup(t)
-	soap := `<CurrentURI>https://home.example.net:8443/u/192.168.1.9:9790/a.flac</CurrentURI>`
+	soap := envelope("Browse", `<CurrentURI>https://home.example.net:8443/u/192.168.1.9:9790/a.flac</CurrentURI>`)
 	rec := do(h, "POST", "/u/"+origin+"/cd/control", token, soap,
 		http.Header{"Content-Type": {"text/xml"}, "Soapaction": {`"urn:x#Browse"`}})
 	body := rec.Body.String()
-	if !strings.Contains(body, "<echo><CurrentURI>received:192.168.1.9:9790/a.flac</CurrentURI></echo>") {
+	if !strings.Contains(body, "<CurrentURI>received:192.168.1.9:9790/a.flac</CurrentURI>") {
 		t.Errorf("request URL not turned back to LAN form: %s", body)
 	}
 	if !strings.Contains(body, "<res>https://home.example.net:8443/u/192.168.1.9:9790/a.flac</res>") {
@@ -178,6 +178,68 @@ func TestRelaySOAP(t *testing.T) {
 	}
 	if len(reg.learned) == 0 || reg.learned[0] != "192.168.1.9:9790" {
 		t.Errorf("learned %v", reg.learned)
+	}
+}
+
+func envelope(action, args string) string {
+	return `<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>` +
+		`<u:` + action + ` xmlns:u="urn:schemas-upnp-org:service:ContentDirectory:1">` + args + `</u:` + action + `></s:Body></s:Envelope>`
+}
+
+func TestRelayWriteNeedsGrant(t *testing.T) {
+	h, _, origin, token := setup(t)
+	dev := h.Store.Devices()[0]
+	post := func(header, action string) *httptest.ResponseRecorder {
+		hdr := http.Header{"Content-Type": {"text/xml"}}
+		if header != "" {
+			hdr.Set("Soapaction", `"urn:schemas-upnp-org:service:ContentDirectory:1#`+header+`"`)
+		}
+		return do(h, "POST", "/u/"+origin+"/cd/control", token, envelope(action, "<ObjectID>1</ObjectID>"), hdr)
+	}
+	refused := func(rec *httptest.ResponseRecorder) bool {
+		return rec.Header().Get("X-Launchpad-Error") == errWriteNotAllowed
+	}
+	cases := []struct {
+		header, body string
+		refused      bool
+	}{
+		{"Browse", "Browse", false},
+		{"GetSearchCapabilities", "GetSearchCapabilities", false},
+		{"", "Search", false},
+		{"CreateReference", "CreateReference", true},
+		{"DestroyObject", "DestroyObject", true},
+		{"Browse", "DestroyObject", true}, // header and body disagree
+		{"X_gerbera.io_ReorderPlaylist", "X_gerbera.io_ReorderPlaylist", true},
+	}
+	for _, c := range cases {
+		rec := post(c.header, c.body)
+		if refused(rec) != c.refused {
+			t.Errorf("%s/%s: refused=%v, want %v (%d %s)", c.header, c.body, refused(rec), c.refused, rec.Code, rec.Body)
+		}
+		if c.refused && !strings.Contains(rec.Body.String(), "<errorCode>606</errorCode>") {
+			t.Errorf("%s: no UPnP 606 fault: %s", c.body, rec.Body)
+		}
+	}
+	if rec := do(h, "PUT", "/u/"+origin+"/cd/control", token, "x", nil); !refused(rec) {
+		t.Errorf("PUT got through: %d", rec.Code)
+	}
+	if rec := do(h, "POST", "/u/"+origin+"/cd/control", token, "not soap", http.Header{"Content-Type": {"text/xml"}}); !refused(rec) {
+		t.Errorf("non-SOAP POST got through: %d", rec.Code)
+	}
+	if rec := do(h, "GET", "/u/"+origin+"/a.flac", token, "", nil); rec.Code != 200 {
+		t.Errorf("GET: %d", rec.Code)
+	}
+
+	// With the write tick, changes go through.
+	if _, err := h.Store.SetWrite(dev.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if rec := post("DestroyObject", "DestroyObject"); refused(rec) || rec.Code != 200 {
+		t.Errorf("with write: %d %s", rec.Code, rec.Body)
+	}
+	rec := do(h, "GET", "/api/info", token, "", nil)
+	if !strings.Contains(rec.Body.String(), `"write":true`) {
+		t.Errorf("info doesn't report write: %s", rec.Body)
 	}
 }
 

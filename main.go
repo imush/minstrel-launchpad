@@ -29,6 +29,7 @@ import (
 	"github.com/skip2/go-qrcode"
 
 	"github.com/imush/minstrel-launchpad/internal/auth"
+	"github.com/imush/minstrel-launchpad/internal/bridge"
 	"github.com/imush/minstrel-launchpad/internal/certs"
 	"github.com/imush/minstrel-launchpad/internal/console"
 	"github.com/imush/minstrel-launchpad/internal/discovery"
@@ -226,6 +227,9 @@ func serve(args []string) error {
 		"most conversions at once; past that the original is sent (LAUNCHPAD_TRANSCODE_JOBS)")
 	tcCache := fs.Int("transcode-cache", envInt("LAUNCHPAD_TRANSCODE_CACHE", 1024),
 		"MB of converted tracks to keep for replays and seeking; 0 keeps none (LAUNCHPAD_TRANSCODE_CACHE)")
+	bridgeAddr := fs.String("bridge", env("LAUNCHPAD_BRIDGE", ":7445"),
+		"address for the Subsonic bridge, which serves Subsonic accounts set on the console\n"+
+			"as UPnP servers; home network only; \"off\" to disable (LAUNCHPAD_BRIDGE)")
 	verbose := fs.Bool("v", env("LAUNCHPAD_DEBUG", "") != "", "debug logging (LAUNCHPAD_DEBUG)")
 	_ = fs.Parse(args)
 
@@ -305,7 +309,34 @@ func serve(args []string) error {
 		}
 		log.Info("compression available", "ffmpeg", t.Path(), "version", t.Version(), "jobs", t.Jobs())
 	}
+	var br *bridge.Bridge
+	var bridgeLn *bridge.Listener
+	// A port given explicitly wins; otherwise the console's, else the default.
+	bridgeLocked := os.Getenv("LAUNCHPAD_BRIDGE") != ""
+	fs.Visit(func(f *flag.Flag) { bridgeLocked = bridgeLocked || f.Name == "bridge" })
+	if !bridgeLocked && set.BridgePort > 0 {
+		*bridgeAddr = ":" + strconv.Itoa(set.BridgePort)
+	}
+	if *bridgeAddr != "off" {
+		br = bridge.New(log, store.Device)
+		br.Set(set.Subsonic)
+		bridgeLn = bridge.NewListener(br)
+		if err := bridgeLn.Listen(*bridgeAddr); err != nil {
+			return fmt.Errorf("-bridge: %w", err)
+		}
+		defer bridgeLn.Close()
+		// Announced accounts are found by DLNA apps directly; the
+		// launchpad's own discovery mustn't list them again as if they were
+		// any server on the network, unguarded.
+		reg.SetSkip(br.Owns)
+		go br.RunSSDP(ctx)
+		go br.RunChecks(ctx)
+		if n := len(br.IDs()); n > 0 {
+			log.Info("subsonic bridge ready", "port", bridgeLn.Port(), "origin", br.Origin(), "accounts", n)
+		}
+	}
 	h := &server.Handler{
+		Bridge:     br,
 		Transcoder: tc,
 		Version:    version,
 		Pairing:    pairing,
@@ -386,8 +417,11 @@ func serve(args []string) error {
 			Transcode: tr,
 			Pairing:   pairing, Store: store, Registry: reg, Settings: setFile,
 			Access: access, Limiter: limiter, Log: log,
-			Satellite:  sat,
-			NameLocked: nameLocked, PublicLocked: publicLocked, ServersLocked: serversLocked,
+			Satellite:    sat,
+			Bridge:       br,
+			BridgePort:   bridgeLn,
+			BridgeLocked: bridgeLocked,
+			NameLocked:   nameLocked, PublicLocked: publicLocked, ServersLocked: serversLocked,
 			SatelliteLocked: satelliteLocked, TLS: *consoleTLS,
 		}
 		csrv := &http.Server{

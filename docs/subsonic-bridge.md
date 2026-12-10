@@ -1,7 +1,7 @@
 # Subsonic bridge: design plan
 
-Status: proposal, 2026-12-01. Phase 0 spike done (findings below);
-decisions settled. Nothing built in the launchpad yet.
+Status: 2026-12-01. Phase 0 spike done (findings below); decisions settled.
+Phase 1 core is built on branch `subsonic-bridge` (see "Phase 1 status").
 
 ## Goal
 
@@ -71,9 +71,16 @@ The launchpad has no announcer today, so it is new code. It is small, and
 it is the only part that can slip to just after the MVP.
 
 Renderers still have to fetch streams. Stream and art URLs in DIDL point at
-the launchpad's relay with a short-lived, per-device signed token in the
-path, so a renderer can fetch the stream without being paired. Each token
-covers one object and expires.
+the bridge's LAN address, with a signed token in the path, so a renderer can
+fetch the stream without being paired. The app reaches the same URLs
+through the relay, which rewrites them.
+
+- The token names the account and the device that browsed, and expires after
+  7 days.
+- Every use re-checks that the device is still paired and may still use the
+  account.
+- Tokens for announced accounts carry no device. They stay valid only while
+  the account is announced.
 
 ## Deployment shapes
 
@@ -226,6 +233,61 @@ What it answers:
 Output: a short findings note. If upmpdcli works, document it as the
 interim route.
 
+## Phase 1 status (2026-12-01)
+
+**Built** on branch `subsonic-bridge`:
+
+- **`internal/subsonic`:** a client with token or legacy auth and the read
+  calls. Credentials are redacted from errors and stripped on cross-host
+  redirects.
+- **`internal/bridge`:**
+  - one UPnP MediaServer per account under `/d/<account>/`: description,
+    SCPDs, Browse, Search, capabilities and ConnectionManager;
+  - the tree: Artists, Albums (7 views), Composers, Genres and Playlists;
+  - track DIDL carries composer, conductor and album-artist roles;
+  - stream and art proxies under `/m/<token>/`, forwarding Range;
+  - search maps to search3, and composer-only searches are filtered by
+    credits.
+- **Composers come from song credits.** The bridge reads every song once
+  (search3 with an empty query, in pages of 500) and caches the result for
+  30 minutes. On the spike library that is 228 composers in about 4 s,
+  matching Navidrome's own count.
+- **Relay:**
+  - checks each device against the account (grant, default access, route);
+  - adds the secret and device headers for the bridge, and strips copies a
+    client sent;
+  - `/api/info` lists only the accounts the device may use from where it is.
+- **Settings and auth:** the settings file gains `Subsonic` servers and
+  accounts (mode 0600, checked). `auth.Device` gains `Subsonic` grants.
+- **Console:**
+  - a Subsonic servers section: add a server or account, test the login,
+    choose who can use each account, the read-only and announce ticks,
+    change a password, remove;
+  - a per-device account checklist;
+  - passwords are never sent to the page.
+- **`-bridge`** sets the listen address (default `:7445`; `off` disables it).
+- **Tests:** bridge gate, access, tokens, browse, stream ranges, composer
+  filtering and search. Relay tests cover the header-forging cases and the
+  per-device server list.
+- **Checked end to end** against the spike Navidrome: a launchpad on the
+  Mac, a paired test device, browsing, play with ranges, art, a
+  renderer-style direct fetch, and the console in Chrome.
+
+**Not yet done:**
+
+- the SSDP announcer: "announced" accounts are reachable on the LAN but not
+  advertised;
+- a console status line per account (last error, track count);
+- a music-folder choice;
+- a test with the real app on a phone.
+
+**Later, Navidrome-only:** Navidrome's native (web UI) API lists composers
+directly (`/api/artist?role=composer`) and filters albums by role and by
+configurable tags, including user-added ones. That would allow faster
+Composers and MinimServer-style tag browsing. It is undocumented and
+Navidrome-specific, so it would only be an optional fast path, used when the
+server reports type `navidrome`.
+
 ## Phase 1: read-only bridge (MVP)
 
 ### Subsonic client (`internal/subsonic`)
@@ -324,6 +386,35 @@ rather than an error.
   whole LAN. That is the owner's explicit choice, and it can't write.
 - Streams handed to renderers carry per-device signed, expiring tokens.
 - Remote access goes only through the existing relay (pairing, pinned TLS).
+
+## Playlists and favorites (built 2026-12-02, branch `subsonic-playlists`)
+
+Done ahead of transcoding, as the user's "phase 2", together with the
+relay-wide write permission from phase 3:
+
+- `auth.Device.Write` (console tick "can change playlists on media
+  servers", default off; `/api/info` reports it as `device.write`). Without
+  it the relay passes only GET/HEAD/OPTIONS/SUBSCRIBE/UNSUBSCRIBE and SOAP
+  actions that only ask (Browse, Search, Get*, X_Get*), checking the action
+  in both the SOAPACTION header and the body. Anything else gets UPnP
+  error 606 and `X-Launchpad-Error: write-not-allowed`.
+- Subsonic accounts keep their own per-account tick, checked by the bridge.
+
+- A device may write to an account when its console grant has the
+  **can change playlists and favorites** tick and the account isn't
+  read-only. Others get the read-only SCPD and `restricted="1"`
+  everywhere; write actions from them answer 401.
+- CreateObject / CreateReference / DestroyObject / UpdateObject (dc:title)
+  as in the table below. Only the account's own playlists are writable;
+  others' and smart (`readonly`) playlists stay restricted.
+- Entries are `entry/<playlist>/<id>` with `refID="track/<song>"`. Subsonic
+  has only positions, so the bridge keeps ids that survive other entries
+  being removed (re-matched by song after outside changes; reset on
+  restart). That is what the app's append-then-remove reorder needs.
+- **Favorites:** a top folder (Songs, Albums, Artists from getStarred2), and
+  the starred songs listed first under Playlists as a writable playlist:
+  adding stars a track, removing unstars it.
+- Checked against Navidrome 0.64.2 (`BRIDGE_LIVE_SETTINGS` live test).
 
 ## Phase 2: transcoding pass-through
 

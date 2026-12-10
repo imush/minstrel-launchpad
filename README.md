@@ -16,6 +16,9 @@ It does one narrow job:
 No cloud account, no VPN, no certificate authority. Audio is passed through
 as the server sends it, unless the app asks for compression (below).
 
+It can also present **Subsonic** servers (Navidrome, Gonic, Airsonic, ...)
+as UPnP media servers, so the app plays them like any other (below).
+
 ## Compression
 
 For listening over mobile data, the app can ask for lossless files (FLAC,
@@ -31,6 +34,42 @@ four times playback speed, so a small NAS or router isn't swamped: about a
 quarter of one Atom C2750 core per listener. Finished conversions are
 kept (`-transcode-cache`, 1024 MB, a week) so replays and seeking are
 served from disk.
+
+## Subsonic servers
+
+Navidrome and other servers that speak the Subsonic API aren't UPnP
+servers, so the app can't use them directly. The launchpad bridges them:
+add a server and one or more accounts on the console, and each account
+appears in the app as a media server of its own, with Artists, Albums,
+Composers, Genres and Playlists. Two accounts on the same server are two
+servers in the app, each with its own library view and playlists.
+
+- **Passwords stay on the launchpad.** The app and players never see
+  them, and no URL handed out carries them.
+- **Who can use an account**: the devices you tick for it under *Paired
+  devices*, plus, if you choose, every paired device at home, or every
+  paired device anywhere. The launchpad checks this on every request.
+- **Players** (a streamer, a DLNA renderer) are given stream links signed
+  for the device that queued the track. They expire after a week and stop
+  working as soon as that device is unpaired or loses the account.
+- **Read-only** accounts refuse playlist changes from anyone. Only a
+  read-only account can be **announced**: then it is also an ordinary
+  DLNA server on the home network, which any DLNA app or player at home
+  finds by itself, paired or not.
+- **Composers** are gathered from each song's composer credits (the
+  Subsonic API has no composer list), so classical libraries browse by
+  composer. The first visit reads the whole library once; a 10,000-song
+  library takes a few seconds, and the list is kept for half an hour.
+- The console shows each account's state: working, with the server's
+  version and library size, or what went wrong.
+
+The bridge has its own port, 7445 by default, which answers the home
+network only; the app reaches it through the launchpad like any server.
+Every server and account shares it. Change it on the console (it moves at
+once) or with `-bridge`, which then overrides the console -- for a second
+launchpad on the same machine, say.
+The Subsonic server itself can be anywhere the launchpad can reach,
+including a VPS (use `https://` there).
 
 ## Direct mode
 
@@ -120,6 +159,9 @@ A web page on port 7444, for the home network only:
 - **Paired devices**: name, access, who invited it, when paired, last
   access and from which address; revoke any of them.
 - **Media servers**: what discovery found, and servers to add by hand.
+- **Subsonic servers**: servers and accounts to present as media servers,
+  who may use each, and their status (see above). Each paired device gets
+  a list of accounts to tick.
 
 ### Inviting people while away
 
@@ -164,6 +206,7 @@ The same things from the command line:
 | `-console-tls` | `LAUNCHPAD_CONSOLE_TLS` |                     | serve the console over HTTPS                        |
 | `-public`  | `LAUNCHPAD_PUBLIC`  |                             | host[:port] for outside access, comma-separated; overrides the console |
 | `-servers` | `LAUNCHPAD_SERVERS` |                             | description URLs of servers discovery misses; overrides the console |
+| `-bridge`  | `LAUNCHPAD_BRIDGE`  | `:7445`                     | where to serve the Subsonic bridge, home network only; `off` to disable; overrides the console |
 | `-name`    | `LAUNCHPAD_NAME`    | host name                   | shown in the app                                    |
 | `-data`    | `LAUNCHPAD_DATA`    | user config dir             | certificate, key, devices, settings, console password |
 | `-v`       | `LAUNCHPAD_DEBUG`   |                             | debug logging                                       |

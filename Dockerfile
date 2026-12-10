@@ -18,6 +18,6 @@ RUN apk add --no-cache ffmpeg tzdata
 COPY --from=build /out/minstrel-launchpad /usr/local/bin/minstrel-launchpad
 ENV LAUNCHPAD_DATA=/data
 VOLUME /data
-EXPOSE 7443 7444
+EXPOSE 7443 7444 7445
 ENTRYPOINT ["/usr/local/bin/minstrel-launchpad"]
 CMD ["serve"]

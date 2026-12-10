@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/imush/minstrel-launchpad/internal/auth"
+	"github.com/imush/minstrel-launchpad/internal/bridge"
 	"github.com/imush/minstrel-launchpad/internal/discovery"
 	"github.com/imush/minstrel-launchpad/internal/rewrite"
 	"github.com/imush/minstrel-launchpad/internal/transcode"
@@ -41,6 +42,8 @@ const maxRewrite = 32 << 20
 const (
 	errUnknownServer = "unknown-server"
 	errUnreachable   = "server-unreachable"
+	// errWriteNotAllowed: the device may only read from media servers.
+	errWriteNotAllowed = "write-not-allowed"
 )
 
 // Registry is the view of discovery the handler needs.
@@ -63,6 +66,19 @@ type Handler struct {
 	// Transcoder, when there is ffmpeg, converts lossless audio for apps
 	// that ask (the X-Minstrel-Transcode header).
 	Transcoder *transcode.Transcoder
+	// Bridge, when set, serves Subsonic accounts as UPnP servers. Its
+	// origin is relayed like any server's, for devices allowed the account.
+	Bridge *bridge.Bridge
+}
+
+// allowed reports whether a host:port may be relayed to: a server
+// discovery knows of, or the Subsonic bridge.
+func (h *Handler) allowed(hp string) bool {
+	return h.Registry.Allowed(hp) || h.isBridge(hp)
+}
+
+func (h *Handler) isBridge(hp string) bool {
+	return h.Bridge != nil && hp != "" && hp == h.Bridge.Origin()
 }
 
 // NewTransport is the client side of the relay: LAN only, no proxies, no
@@ -162,7 +178,7 @@ func (h *Handler) pair(w http.ResponseWriter, r *http.Request, key string) {
 
 func (h *Handler) info(w http.ResponseWriter, r *http.Request, dev auth.Device) {
 	base := baseURL(r)
-	keep := func(hp string) bool { return h.Registry.Allowed(hp) }
+	keep := func(hp string) bool { return h.allowed(hp) }
 	type server struct {
 		UDN          string `json:"udn"`
 		Name         string `json:"name"`
@@ -182,6 +198,22 @@ func (h *Handler) info(w http.ResponseWriter, r *http.Request, dev auth.Device) 
 			Icon:         string(rewrite.ToClient([]byte(s.Icon), base, keep)),
 		})
 	}
+	// Subsonic accounts this device may use from where it is now.
+	if h.Bridge != nil {
+		route := RouteOf(r)
+		for _, s := range h.Bridge.Servers() {
+			if !h.Bridge.Allows(dev, route, s.Account) {
+				continue
+			}
+			servers = append(servers, server{
+				UDN:          s.UDN,
+				Name:         s.Name,
+				Manufacturer: "Minstrel",
+				Model:        "Subsonic bridge",
+				Description:  string(rewrite.ToClient([]byte(s.Location), base, keep)),
+			})
+		}
+	}
 	info := map[string]any{
 		"name":    h.Pairing.Name(),
 		"version": h.Version,
@@ -189,6 +221,9 @@ func (h *Handler) info(w http.ResponseWriter, r *http.Request, dev auth.Device) 
 		// rather than offering a film and failing after the tap.
 		"device": map[string]any{
 			"id": dev.ID, "name": dev.Name, "share": dev.Share, "video": string(dev.Video),
+			// "write": the relay passes changes (playlist edits) to media
+			// servers. Subsonic accounts are checked per account instead.
+			"write": dev.Write,
 		},
 		"servers": servers,
 		// What the app may ask for in X-Minstrel-Transcode; none without ffmpeg.
@@ -208,14 +243,34 @@ func (h *Handler) info(w http.ResponseWriter, r *http.Request, dev auth.Device) 
 func (h *Handler) relay(w http.ResponseWriter, r *http.Request, dev auth.Device) {
 	hostport, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.EscapedPath(), "/u/"), "/")
 	ap, err := netip.ParseAddrPort(hostport)
-	if err != nil || !h.Registry.Allowed(ap.String()) {
+	if err != nil || !h.allowed(ap.String()) {
 		w.Header().Set("X-Launchpad-Error", errUnknownServer)
 		http.NotFound(w, r)
 		return
 	}
 	origin := ap.String()
+	// The bridge: only accounts this device may use from here. Media
+	// paths carry their own signed token, checked by the bridge.
+	toBridge := false
+	if h.isBridge(origin) {
+		account, media, ok := bridge.AccountOf(rest)
+		if !ok || (!media && !h.Bridge.Allows(dev, RouteOf(r), account)) {
+			w.Header().Set("X-Launchpad-Error", errUnknownServer)
+			http.NotFound(w, r)
+			return
+		}
+		toBridge = !media
+	}
+	// Other servers: only reading gets through unless the device may write.
+	if !toBridge && !dev.Write {
+		if refused, why := readOnlyRefusal(r); refused {
+			h.Log.Info("relay refused a change", "device", dev.ID, "server", origin, "why", why)
+			refuseWrite(w, r)
+			return
+		}
+	}
 	base := baseURL(r)
-	keep := func(hp string) bool { return h.Registry.Allowed(hp) || h.Registry.Learn(hp, origin) }
+	keep := func(hp string) bool { return h.allowed(hp) || h.Registry.Learn(hp, origin) }
 
 	// A compressed version, if asked for, already made, or made now below
 	// if the file turns out to be lossless.
@@ -266,6 +321,13 @@ func (h *Handler) relay(w http.ResponseWriter, r *http.Request, dev auth.Device)
 			pr.Out.Header.Del("Cookie")
 			pr.Out.Header.Del("X-Minstrel-Base")
 			pr.Out.Header.Del(transcode.Header)
+			// Only the launchpad vouches for a device to the bridge.
+			pr.Out.Header.Del(bridge.HeaderSecret)
+			pr.Out.Header.Del(bridge.HeaderDevice)
+			if toBridge {
+				pr.Out.Header.Set(bridge.HeaderSecret, h.Bridge.Secret())
+				pr.Out.Header.Set(bridge.HeaderDevice, dev.ID)
+			}
 			if profile != "" {
 				// The whole file is converted; a range of it is no use.
 				pr.Out.Header.Del("Range")

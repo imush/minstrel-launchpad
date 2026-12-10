@@ -23,6 +23,65 @@ type Settings struct {
 	// Satellite is the minstrel-satellite link, with its invitation code
 	// until the satellite has taken it.
 	Satellite string `json:"satellite,omitempty"`
+	// Subsonic are Subsonic-API servers (Navidrome and the like) the
+	// launchpad presents as UPnP media servers, one per account.
+	Subsonic []SubsonicServer `json:"subsonic,omitempty"`
+	// BridgePort is where the Subsonic bridge listens; 0 for the default.
+	BridgePort int `json:"bridgePort,omitempty"`
+}
+
+// SubsonicServer is one Subsonic-API server and the accounts used on it.
+type SubsonicServer struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// URL is the server's base address, e.g. http://192.168.1.5:4533.
+	URL      string            `json:"url"`
+	Accounts []SubsonicAccount `json:"accounts"`
+}
+
+// Access is how far from home every paired device may use an account,
+// beyond the devices given it one by one.
+type Access string
+
+const (
+	// AccessNone: only devices given the account on the console.
+	AccessNone Access = ""
+	// AccessLAN: also every paired device while it is at home.
+	AccessLAN Access = "lan"
+	// AccessRemote: also every paired device, anywhere.
+	AccessRemote Access = "remote"
+)
+
+// Valid keeps a typo from quietly meaning "nobody".
+func (a Access) Valid() bool { return a == AccessNone || a == AccessLAN || a == AccessRemote }
+
+// SubsonicAccount is one login on a Subsonic server. Each is its own UPnP
+// server in the app, so one Navidrome with two users is two servers.
+type SubsonicAccount struct {
+	ID string `json:"id"`
+	// Name is what the app shows; empty for "<server> (<user>)".
+	Name     string `json:"name,omitempty"`
+	User     string `json:"user"`
+	Password string `json:"password"`
+	// LegacyAuth sends the password instead of a salted token.
+	LegacyAuth bool `json:"legacyAuth,omitempty"`
+	// Default is who may use it without being given it (see Access).
+	Default Access `json:"default,omitempty"`
+	// ReadOnly refuses playlist changes whoever asks.
+	ReadOnly bool `json:"readOnly,omitempty"`
+	// Announce serves the account to the whole home network as a plain
+	// DLNA server. Only for read-only accounts.
+	Announce bool `json:"announce,omitempty"`
+}
+
+// EffectiveDefault is Default, raised to at least LAN for an announced
+// account: anything at home can browse it anyway, so paired devices there
+// see it too.
+func (a SubsonicAccount) EffectiveDefault() Access {
+	if a.Announce && a.ReadOnly && a.Default == AccessNone {
+		return AccessLAN
+	}
+	return a.Default
 }
 
 // File is a settings file.

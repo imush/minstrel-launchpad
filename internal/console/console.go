@@ -29,6 +29,7 @@ import (
 	"github.com/skip2/go-qrcode"
 
 	"github.com/imush/minstrel-launchpad/internal/auth"
+	"github.com/imush/minstrel-launchpad/internal/bridge"
 	"github.com/imush/minstrel-launchpad/internal/discovery"
 	"github.com/imush/minstrel-launchpad/internal/lan"
 	"github.com/imush/minstrel-launchpad/internal/satellite"
@@ -89,6 +90,12 @@ type Console struct {
 
 	// Satellite runs the link to a minstrel-satellite.
 	Satellite *satellite.Manager
+	// Bridge serves the Subsonic accounts; nil when turned off.
+	Bridge *bridge.Bridge
+	// BridgePort moves the bridge to another port; nil when it's off.
+	BridgePort *bridge.Listener
+	// BridgeLocked: the port is set by -bridge / LAUNCHPAD_BRIDGE.
+	BridgeLocked bool
 
 	// Set by flags or environment: shown, but not editable here.
 	NameLocked, PublicLocked, ServersLocked, SatelliteLocked bool
@@ -115,6 +122,9 @@ func (c *Console) Handler() http.Handler {
 	c.mux.HandleFunc("DELETE /api/invitations/{id}", c.authed(c.cancel))
 	c.mux.HandleFunc("DELETE /api/devices/{id}", c.authed(c.revoke))
 	c.mux.HandleFunc("PUT /api/devices/{id}", c.authed(c.updateDevice))
+	c.mux.HandleFunc("PUT /api/subsonic", c.authed(c.saveSubsonic))
+	c.mux.HandleFunc("POST /api/subsonic/test", c.authed(c.testSubsonic))
+	c.mux.HandleFunc("PUT /api/subsonic/port", c.authed(c.saveBridgePort))
 	return http.HandlerFunc(c.serve)
 }
 
@@ -327,6 +337,10 @@ func (c *Console) state(w http.ResponseWriter, r *http.Request) {
 		"serversLocked":   c.ServersLocked,
 		"servers":         servers,
 		"devices":         devices,
+		"subsonic":        c.subsonicState(set.Subsonic),
+		"bridge":          c.Bridge != nil,
+		"bridgePort":      c.bridgePort(),
+		"bridgeLocked":    c.BridgeLocked,
 		"invitations":     invitations,
 	})
 }
@@ -497,9 +511,12 @@ func (c *Console) revoke(w http.ResponseWriter, r *http.Request) {
 func (c *Console) updateDevice(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Share     *bool
+		Write     *bool
 		Label     *string
 		Video     *string
 		Recursive bool
+		// Subsonic replaces the accounts given to the device.
+		Subsonic *map[string]auth.SubsonicGrant
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -509,6 +526,11 @@ func (c *Console) updateDevice(w http.ResponseWriter, r *http.Request) {
 	if req.Share != nil {
 		if ok, err = c.Store.SetShare(id, *req.Share); ok && err == nil {
 			c.Log.Info("device access changed on the console", "id", id, "share", *req.Share)
+		}
+	}
+	if ok && err == nil && req.Write != nil {
+		if ok, err = c.Store.SetWrite(id, *req.Write); ok && err == nil {
+			c.Log.Info("device write access changed on the console", "id", id, "write", *req.Write)
 		}
 	}
 	if ok && err == nil && req.Label != nil {
@@ -521,6 +543,11 @@ func (c *Console) updateDevice(w http.ResponseWriter, r *http.Request) {
 		if ok, err = c.Store.SetVideoFor(id, auth.VideoReach(*req.Video), "", req.Recursive); ok && err == nil {
 			c.Log.Info("device video changed on the console",
 				"id", id, "video", *req.Video, "recursive", req.Recursive)
+		}
+	}
+	if ok && err == nil && req.Subsonic != nil {
+		if ok, err = c.Store.SetSubsonic(id, *req.Subsonic); ok && err == nil {
+			c.Log.Info("device subsonic accounts changed on the console", "id", id, "accounts", len(*req.Subsonic))
 		}
 	}
 	respond(w, ok, err)
