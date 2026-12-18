@@ -83,8 +83,9 @@ say which player feeds each switch (*Fed by*); the app (1.2.42 or later)
 then shows the switch's rooms under that player in *Play on*, for devices
 with the **R** permission.
 
-- **Mode**: one room at a time (radio buttons in the app), or several
-  (checkboxes; at least one stays on). Set on the console.
+- **Mode**: several rooms at once, as the switch comes (checkboxes in the
+  app; at least one stays on), or one at a time (radio buttons). Set on
+  the console.
 - **Names and rooms in use**: rename the switch and its rooms (15 plain
   characters), take a room out of use so it can't be chosen, and restart
   the switch, which also looks for a firmware update.
