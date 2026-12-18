@@ -17,7 +17,9 @@ No cloud account, no VPN, no certificate authority. Audio is passed through
 as the server sends it, unless the app asks for compression (below).
 
 It can also present **Subsonic** servers (Navidrome, Gonic, Airsonic, ...)
-as UPnP media servers, so the app plays them like any other (below).
+as UPnP media servers, so the app plays them like any other (below), and
+let the app choose the rooms of a player behind an
+[Audioflow](https://flow.audio) speaker switch.
 
 ## Compression
 
@@ -70,6 +72,24 @@ once) or with `-bridge`, which then overrides the console -- for a second
 launchpad on the same machine, say.
 The Subsonic server itself can be anywhere the launchpad can reach,
 including a VPS (use `https://` there).
+
+## Speaker switches
+
+An [Audioflow](https://flow.audio) switch sits between a player and the
+speakers in several rooms. The launchpad finds Audioflow switches on the
+home network by broadcast (UDP 10499) and talks to them over plain HTTP,
+following Audioflow's Network API v2-0. On the console's *Devices* tab,
+say which player feeds each switch (*Fed by*); the app (1.2.42 or later)
+then shows the switch's rooms under that player in *Play on*, for devices
+with the **R** permission.
+
+- **Mode**: one room at a time (radio buttons in the app), or several
+  (checkboxes; at least one stays on). Set on the console.
+- **Names and rooms in use**: rename the switch and its rooms (15 plain
+  characters), take a room out of use so it can't be chosen, and restart
+  the switch, which also looks for a firmware update.
+- Broadcasts need host networking in Docker. For a switch they don't
+  reach, give its address with `-switches` (`LAUNCHPAD_SWITCHES`).
 
 ## Direct mode
 
@@ -162,6 +182,8 @@ A web page on port 7444, for the home network only:
 - **Subsonic servers**: servers and accounts to present as media servers,
   who may use each, and their status (see above). Each paired device gets
   a list of accounts to tick.
+- **Devices**: the network players at home, and the speaker switches found,
+  with their rooms, mode, names and the player feeding each (see above).
 
 ### Inviting people while away
 
@@ -224,6 +246,8 @@ Requests without a token get a bare 404.
 | `POST /api/pair`          | `{"code", "name"}` → `{"token", "device": {"id", "name"}, "name"}` |
 | `GET /api/info`           | launchpad name and version, its current addresses, and the media servers with their description URLs |
 | `POST /api/refresh`       | scan the LAN now                                             |
+| `GET /api/rooms`          | speaker switches linked to players, with their rooms (needs the R permission) |
+| `PUT /api/rooms/<serial>` | `{"on": [n, ...]}`: play through exactly those rooms (needs R) |
 | `* /u/<ip>:<port>/<path>` | relay to a media server                                      |
 
 The pairing QR code holds
