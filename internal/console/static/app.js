@@ -949,6 +949,13 @@ async function loadSwitches() {
     $('switches-error').textContent = x.message;
     return;
   }
+  const players = r.players || [];
+  fill('players', 'no-players', players.map((p) => el('tr', {},
+    el('td', { textContent: p.name }),
+    el('td', { textContent: p.manufacturer || '—' }),
+    el('td', { textContent: p.model || '' }),
+    el('td', { textContent: p.addr || '' }))));
+  if (!players.length) $('no-players').textContent = 'No players found on the home network.';
   const list = r.switches || [];
   $('no-switches').hidden = list.length > 0;
   $('switch-list').replaceChildren(...list.map((sw) => switchBlock(sw, r.players || [])));

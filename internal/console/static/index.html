@@ -51,7 +51,7 @@
     <nav class="tabs pages" role="tablist" aria-label="Sections">
       <button role="tab" aria-selected="true" class="tab page-tab" data-page="general">General</button>
       <button role="tab" aria-selected="false" class="tab page-tab" data-page="servers">Media servers</button>
-      <button role="tab" aria-selected="false" class="tab page-tab" data-page="speakers" id="speakers-tab">Speakers</button>
+      <button role="tab" aria-selected="false" class="tab page-tab" data-page="speakers" id="speakers-tab">Devices</button>
       <button role="tab" aria-selected="false" class="tab page-tab" data-page="devices">Paired devices</button>
     </nav>
 
@@ -194,6 +194,14 @@
     </div>
 
     <div class="page" id="page-speakers" role="tabpanel" hidden>
+    <section class="card">
+      <h2>Players</h2>
+      <p class="muted">Network players at home (UPnP renderers). The app finds them itself at home; they are listed
+        here to say which one feeds a speaker switch.</p>
+      <table class="list"><thead><tr><th>Name</th><th>Maker</th><th>Model</th><th>Address</th></tr></thead>
+        <tbody id="players"></tbody></table>
+      <p class="muted small empty" id="no-players">Looking for players…</p>
+    </section>
     <section class="card">
       <div class="bar">
         <h2>Speaker switches</h2>

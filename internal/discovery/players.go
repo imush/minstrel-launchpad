@@ -25,6 +25,8 @@ type Player struct {
 	Name         string `json:"name"`
 	Manufacturer string `json:"manufacturer,omitempty"`
 	Model        string `json:"model,omitempty"`
+	// Addr is where it answers, host:port.
+	Addr string `json:"addr,omitempty"`
 }
 
 // Players searches the home network for players once, and is cached for a
@@ -154,6 +156,14 @@ func (p *Players) describe(ctx context.Context, loc string) (Player, error) {
 		Name:         strings.TrimSpace(dev.FriendlyName),
 		Manufacturer: strings.TrimSpace(dev.Manufacturer),
 		Model:        strings.TrimSpace(dev.ModelName),
+		Addr:         u.Host,
+	}
+	// upmpdcli, the UPnP front end of many players, reports its own
+	// author rather than the hardware's maker.
+	if strings.EqualFold(pl.Model, "UpMPD") {
+		pl.Manufacturer, pl.Model = "", "upmpdcli"
+		// Its plain UPnP twin of an OpenHome player carries this suffix.
+		pl.Name = strings.TrimSpace(strings.TrimSuffix(pl.Name, "-UPnP/AV"))
 	}
 	if pl.Name == "" {
 		pl.Name = u.Host
