@@ -118,7 +118,10 @@ type Device struct {
 	// Write lets the device change things on media servers through the
 	// relay (playlists, mostly); without it only browsing and searching
 	// get through. Subsonic accounts have their own write tick.
-	Write     bool      `json:"write,omitempty"`
+	Write bool `json:"write,omitempty"`
+	// Rooms lets the device choose which rooms a player behind a speaker
+	// switch plays in.
+	Rooms     bool      `json:"rooms,omitempty"`
 	InvitedBy string    `json:"invitedBy,omitempty"` // the device whose invitation it used; empty for the console
 	Created   time.Time `json:"created"`
 	LastSeen  time.Time `json:"lastSeen,omitzero"`
@@ -417,6 +420,26 @@ func (s *Store) SetWrite(id string, write bool) (bool, error) {
 	s.devices[i].Write = write
 	if err := s.save(); err != nil {
 		s.devices[i].Write = !write
+		return false, err
+	}
+	return true, nil
+}
+
+// SetRooms lets the device with id switch speaker switches' rooms, or
+// stops it, reporting whether there was one.
+func (s *Store) SetRooms(id string, rooms bool) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := slices.IndexFunc(s.devices, func(d *Device) bool { return d.ID == id })
+	if i < 0 {
+		return false, nil
+	}
+	if s.devices[i].Rooms == rooms {
+		return true, nil
+	}
+	s.devices[i].Rooms = rooms
+	if err := s.save(); err != nil {
+		s.devices[i].Rooms = !rooms
 		return false, err
 	}
 	return true, nil

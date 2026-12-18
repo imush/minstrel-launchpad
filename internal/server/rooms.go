@@ -8,14 +8,18 @@ import (
 	"strings"
 
 	"github.com/imush/minstrel-launchpad/internal/audioflow"
+	"github.com/imush/minstrel-launchpad/internal/auth"
 )
 
 // rooms serves /api/rooms: which rooms a player behind a speaker switch
-// plays in, and changing them. Any paired device may: it is the same as
-// pressing the switch's buttons at home.
-func (h *Handler) rooms(w http.ResponseWriter, r *http.Request) {
+// plays in, and changing them, for devices given that on the console.
+func (h *Handler) rooms(w http.ResponseWriter, r *http.Request, dev auth.Device) {
 	if h.Rooms == nil {
 		http.NotFound(w, r)
+		return
+	}
+	if !dev.Rooms {
+		http.Error(w, "this device may not switch rooms", http.StatusForbidden)
 		return
 	}
 	serial, one := strings.CutPrefix(r.URL.Path, "/api/rooms/")

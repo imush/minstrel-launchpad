@@ -200,7 +200,8 @@
         <button id="switches-refresh" class="ghost">Scan now</button>
       </div>
       <p class="muted">An Audioflow speaker switch between a player and the speakers in several rooms. Say which player
-        feeds it, and the app offers the rooms with that player: tap one to play there.</p>
+        feeds it, and the app offers the rooms with that player: tap one to play there. Only devices you allow
+        to choose rooms (<b>R</b> under <b>Paired devices</b>) see them.</p>
       <div id="switch-list"></div>
       <p class="muted small empty" id="no-switches">Looking for speaker switches… They're searched for every minute.</p>
       <p class="error" id="switches-error" role="alert"></p>
@@ -296,6 +297,9 @@
           <label class="check"><input id="perm-write" type="checkbox"> <span><b>W</b> · Can change playlists on media servers
             <span class="note-inline">On servers that allow it, such as Gerbera. Those servers can't tell one remote
             device from another, so tick it only for people you trust with them.</span></span></label>
+          <label class="check" id="perm-rooms-row"><input id="perm-rooms" type="checkbox"> <span><b>R</b> · Can choose rooms
+            <span class="note-inline">On players behind a speaker switch (see <b>Speakers</b>): which rooms
+            play, as with the switch's own buttons.</span></span></label>
           <div id="perm-subsonic">
             <p class="sub-legend"><b>S</b> · Subsonic accounts</p>
             <div id="perm-accounts"></div>

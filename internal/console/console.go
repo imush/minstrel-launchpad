@@ -519,6 +519,7 @@ func (c *Console) updateDevice(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Share     *bool
 		Write     *bool
+		Rooms     *bool
 		Label     *string
 		Video     *string
 		Recursive bool
@@ -538,6 +539,11 @@ func (c *Console) updateDevice(w http.ResponseWriter, r *http.Request) {
 	if ok && err == nil && req.Write != nil {
 		if ok, err = c.Store.SetWrite(id, *req.Write); ok && err == nil {
 			c.Log.Info("device write access changed on the console", "id", id, "write", *req.Write)
+		}
+	}
+	if ok && err == nil && req.Rooms != nil {
+		if ok, err = c.Store.SetRooms(id, *req.Rooms); ok && err == nil {
+			c.Log.Info("device room switching changed on the console", "id", id, "rooms", *req.Rooms)
 		}
 	}
 	if ok && err == nil && req.Label != nil {

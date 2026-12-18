@@ -63,6 +63,12 @@ func TestRooms(t *testing.T) {
 	if rec := do(h, "GET", "/api/rooms", "", "", nil); rec.Code != 404 {
 		t.Fatalf("without a token: %d", rec.Code)
 	}
+	if rec := do(h, "PUT", "/api/rooms/42", token, `{"on":[2]}`, nil); rec.Code != 403 || sw.on != [2]bool{true, false} {
+		t.Fatalf("not allowed rooms: %d %v", rec.Code, sw.on)
+	}
+	if ok, err := h.Store.SetRooms(h.Store.Devices()[0].ID, true); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
 	rec := do(h, "GET", "/api/rooms", token, "", nil)
 	var list struct{ Switches []audioflow.Rooms }
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil || len(list.Switches) != 1 {

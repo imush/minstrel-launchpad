@@ -149,6 +149,7 @@ function permCodes(s, d) {
   const codes = [];
   if (d.share) codes.push(['I', 'can invite others']);
   if (d.write) codes.push(['W', 'can change playlists on media servers']);
+  if (d.rooms) codes.push(['R', 'can choose rooms']);
   const granted = subsonicAccounts(s).filter(({ a }) => d.subsonic && a.id in d.subsonic);
   if (granted.length) {
     const writes = granted.filter(({ a }) => d.subsonic[a.id].write && !a.readOnly).length;
@@ -198,6 +199,8 @@ function openDevice(s, d) {
     + (kids.length === 1 ? ' device' : ' devices') + ' invited through it';
   $('perm-share').checked = !!d.share;
   $('perm-write').checked = !!d.write;
+  $('perm-rooms').checked = !!d.rooms;
+  $('perm-rooms-row').hidden = !s.speakers;
   $('dev-error').textContent = '';
   $('dev-revoke').textContent = 'Revoke';
   delete $('dev-revoke').dataset.armed;
@@ -261,6 +264,7 @@ $('device-form').addEventListener('submit', async (e) => {
   }
   if ($('perm-share').checked !== !!d.share) body.share = $('perm-share').checked;
   if ($('perm-write').checked !== !!d.write) body.write = $('perm-write').checked;
+  if ($('perm-rooms').checked !== !!d.rooms) body.rooms = $('perm-rooms').checked;
   if (!$('perm-subsonic').hidden) {
     const subsonic = {};
     for (const row of $('perm-accounts').children) {

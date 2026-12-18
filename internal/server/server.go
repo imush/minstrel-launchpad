@@ -141,7 +141,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.Registry.Refresh()
 		w.WriteHeader(http.StatusNoContent)
 	case r.URL.Path == "/api/rooms" || strings.HasPrefix(r.URL.Path, "/api/rooms/"):
-		h.rooms(w, r)
+		h.rooms(w, r, dev)
 	case strings.HasPrefix(r.URL.Path, "/u/"):
 		h.relay(w, r, dev)
 	default:
@@ -231,10 +231,12 @@ func (h *Handler) info(w http.ResponseWriter, r *http.Request, dev auth.Device) 
 			// "write": the relay passes changes (playlist edits) to media
 			// servers. Subsonic accounts are checked per account instead.
 			"write": dev.Write,
+			// "rooms": may choose the rooms of players behind speaker switches.
+			"rooms": dev.Rooms,
 		},
 		"servers": servers,
 		// The app asks /api/rooms only when there is something to ask.
-		"rooms": h.Rooms != nil,
+		"rooms": h.Rooms != nil && dev.Rooms,
 		// What the app may ask for in X-Minstrel-Transcode; none without ffmpeg.
 		"transcode": []string{},
 	}
