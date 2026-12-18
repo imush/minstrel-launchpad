@@ -988,16 +988,39 @@ function switchBlock(sw, players) {
   const facts = ['serial ' + sw.serial];
   if (sw.addr) facts.push(sw.addr);
   if (sw.firmware) facts.push('firmware ' + sw.firmware);
-  if (sw.found) facts.push(sw.exclusive ? 'one room at a time' : 'several rooms at once');
   const rooms = sw.found
     ? el('ul', { className: 'rooms' }, ...(sw.zones || []).map((z) =>
       el('li', { textContent: (z.on ? '● ' : '○ ') + z.name + (z.on ? ' (playing)' : '') })))
     : null;
+  let mode = null;
+  if (sw.found) {
+    const modeErr = el('span', { className: 'error', role: 'alert' });
+    const several = el('input', { type: 'checkbox', checked: !sw.exclusive });
+    several.addEventListener('change', async () => {
+      modeErr.textContent = '';
+      several.disabled = true;
+      try {
+        await api('PUT', 'switches/' + encodeURIComponent(sw.serial) + '/mode', { exclusive: !several.checked });
+        await loadSwitches();
+      } catch (x) {
+        several.checked = !several.checked;
+        modeErr.textContent = x.message;
+      } finally {
+        several.disabled = false;
+      }
+    });
+    mode = el('label', { className: 'check' }, several,
+      el('span', {}, 'Several rooms may play at once ',
+        el('span', { className: 'note-inline', textContent: 'Otherwise choosing a room switches the others off. '
+          + 'Check that the amplifier can drive more than one pair of speakers.' })),
+      modeErr);
+  }
   return el('div', { className: 'switch' },
     el('h3', { textContent: title }),
     el('p', { className: 'muted small', textContent: facts.join(' · ') }),
     sw.error ? el('p', { className: 'error', textContent: sw.error }) : null,
     rooms,
+    mode,
     el('label', { className: 'row fed-by' }, el('span', { textContent: 'Fed by' }), select, err));
 }
 

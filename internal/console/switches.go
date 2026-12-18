@@ -112,6 +112,44 @@ func (c *Console) linkSwitch(w http.ResponseWriter, r *http.Request) {
 	respond(w, true, err)
 }
 
+// switchMode turns a switch's one-room-at-a-time mode on or off. The app
+// follows whatever the switch says.
+func (c *Console) switchMode(w http.ResponseWriter, r *http.Request) {
+	if c.Speakers == nil {
+		http.NotFound(w, r)
+		return
+	}
+	var req struct {
+		Exclusive *bool `json:"exclusive"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if req.Exclusive == nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	serial := r.PathValue("serial")
+	addr, ok := c.Speakers.Finder.Addr(serial)
+	if !ok {
+		http.Error(w, "that switch isn't on the network now", http.StatusNotFound)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	defer cancel()
+	if sw, err := c.Speakers.Client.Get(ctx, addr); err != nil || sw.Serial != serial {
+		c.Speakers.Finder.Refresh()
+		http.Error(w, "that switch doesn't answer; try Scan now", http.StatusBadGateway)
+		return
+	}
+	if _, err := c.Speakers.Client.SetExclusive(ctx, addr, *req.Exclusive); err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	c.Log.Info("speaker switch mode changed on the console", "serial", serial, "exclusive", *req.Exclusive)
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (c *Console) refreshSwitches(w http.ResponseWriter, r *http.Request) {
 	if c.Speakers == nil {
 		http.NotFound(w, r)

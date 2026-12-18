@@ -9,6 +9,7 @@
 //	GET /switch      name, model, serial, firmware, exclusive mode
 //	GET /zones       every zone's name, enabled flag and on/off state
 //	PUT /zones/N     "1" on, "0" off (N counts from 1)
+//	PUT /exclusive   "enable" or "disable": one zone at a time, or several
 package audioflow
 
 import (
@@ -230,6 +231,23 @@ func (c *Client) Set(ctx context.Context, addr string, on []int) (Switch, error)
 		return after, nil
 	}
 	return c.Get(ctx, addr)
+}
+
+// SetExclusive turns one-zone-at-a-time mode on or off, and returns the
+// switch as it is afterwards. Zones already on stay as they are.
+func (c *Client) SetExclusive(ctx context.Context, addr string, exclusive bool) (Switch, error) {
+	v := "disable"
+	if exclusive {
+		v = "enable"
+	}
+	if _, err := c.do(ctx, http.MethodPut, "http://"+addr+"/exclusive", v); err != nil {
+		return Switch{}, err
+	}
+	sw, err := c.Get(ctx, addr)
+	if err == nil && sw.Exclusive != exclusive {
+		err = fmt.Errorf("the switch kept exclusive mode %v (firmware %s)", sw.Exclusive, sw.Firmware)
+	}
+	return sw, err
 }
 
 // Pong is a switch's answer to "afping".

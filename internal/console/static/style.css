@@ -240,3 +240,6 @@ dialog#device-dialog .push-right { margin-left: auto; }
 .switch select { margin-left: .4rem; }
 .switch .fed-by span { white-space: nowrap; }
 .switch .fed-by select { flex: 1; min-width: 0; }
+.switch .check { display: flex; gap: 8px; align-items: flex-start; margin: .4rem 0 .6rem; }
+.switch .check input { width: auto; margin-top: 3px; flex: none; }
+.switch .note-inline { display: block; color: var(--muted); font-size: 13px; }

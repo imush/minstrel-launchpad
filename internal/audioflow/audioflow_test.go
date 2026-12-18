@@ -41,6 +41,11 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			parts = append(parts, fmt.Sprintf(`{"id":%d,"name":"%s","enabled":1,"state":"%s"}`, i, n, state))
 		}
 		fmt.Fprintf(w, `{"zones":[%s]}`, strings.Join(parts, ","))
+	case r.Method == http.MethodPut && r.URL.Path == "/exclusive":
+		body, _ := io.ReadAll(r.Body)
+		f.puts = append(f.puts, "exclusive="+string(body))
+		f.exclusive = string(body) == "enable"
+		w.WriteHeader(http.StatusOK)
 	case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/zones/"):
 		n, err := strconv.Atoi(strings.TrimPrefix(r.URL.Path, "/zones/"))
 		if err != nil || n < 1 || n > 3 {
@@ -153,5 +158,21 @@ func TestParsePong(t *testing.T) {
 	}
 	if _, ok := ParsePong([]byte("afping"), from); ok {
 		t.Fatal("took a ping for an answer")
+	}
+}
+
+func TestSetExclusiveMode(t *testing.T) {
+	f := &fake{exclusive: true, on: [3]bool{false, true, false}}
+	addr := start(t, f)
+	sw, err := NewClient().SetExclusive(context.Background(), addr, false)
+	if err != nil || sw.Exclusive || f.exclusive {
+		t.Fatalf("off: %v %+v", err, sw)
+	}
+	sw, err = NewClient().SetExclusive(context.Background(), addr, true)
+	if err != nil || !sw.Exclusive || fmt.Sprint(f.puts) != "[exclusive=disable exclusive=enable]" {
+		t.Fatalf("on: %v %+v %v", err, sw, f.puts)
+	}
+	if f.on != [3]bool{false, true, false} {
+		t.Fatalf("zones changed: %v", f.on)
 	}
 }
