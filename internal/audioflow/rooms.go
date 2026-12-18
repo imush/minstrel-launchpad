@@ -68,7 +68,7 @@ func (s *Service) List(ctx context.Context) []Rooms {
 			s.Finder.Refresh()
 			continue
 		}
-		out = append(out, Rooms{Player: l.Player, Switch: sw})
+		out = append(out, Rooms{Player: l.Player, Switch: forApp(sw)})
 	}
 	return out
 }
@@ -94,5 +94,12 @@ func (s *Service) Set(ctx context.Context, serial string, on []int) (Rooms, erro
 		return Rooms{}, ErrUnknownSwitch
 	}
 	sw, err := s.Client.Set(ctx, addr, on)
-	return Rooms{Player: player, Switch: sw}, err
+	return Rooms{Player: player, Switch: forApp(sw)}, err
+}
+
+// forApp leaves out what the app has no use for: the rooms that can't be
+// chosen, and the name of the home's Wi-Fi.
+func forApp(sw Switch) Switch {
+	sw.Disabled, sw.Wifi = nil, ""
+	return sw
 }

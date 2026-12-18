@@ -244,3 +244,10 @@ dialog#device-dialog .push-right { margin-left: auto; }
 .switch .check input { width: auto; margin-top: 3px; flex: none; }
 .switch .note-inline { display: block; color: var(--muted); font-size: 13px; }
 .switch .rooms .check { margin: .2rem 0; }
+.switch-settings { margin-top: .6rem; }
+.switch-settings summary { cursor: pointer; color: var(--link); }
+.switch-settings form.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: .4rem 0; }
+.switch-settings form.row input[type=text] { width: 15ch; flex: none; }
+.switch-settings .zone-letter, .switch-settings .switch-name > span:first-child { width: 4.5em; color: var(--muted); }
+.switch-settings .in-use { display: flex; gap: 6px; align-items: center; }
+.switch-settings .in-use input { width: auto; }

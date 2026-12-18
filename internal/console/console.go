@@ -133,6 +133,9 @@ func (c *Console) Handler() http.Handler {
 	c.mux.HandleFunc("POST /api/switches/refresh", c.authed(c.refreshSwitches))
 	c.mux.HandleFunc("PUT /api/switches/{serial}/mode", c.authed(c.switchMode))
 	c.mux.HandleFunc("PUT /api/switches/{serial}/rooms", c.authed(c.switchRooms))
+	c.mux.HandleFunc("PUT /api/switches/{serial}/name", c.authed(c.renameSwitch))
+	c.mux.HandleFunc("PUT /api/switches/{serial}/zones/{n}", c.authed(c.setZone))
+	c.mux.HandleFunc("POST /api/switches/{serial}/restart", c.authed(c.restartSwitch))
 	return http.HandlerFunc(c.serve)
 }
 

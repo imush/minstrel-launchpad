@@ -988,6 +988,7 @@ function switchBlock(sw, players) {
   const facts = ['serial ' + sw.serial];
   if (sw.addr) facts.push(sw.addr);
   if (sw.firmware) facts.push('firmware ' + sw.firmware);
+  if (sw.wifi) facts.push('Wi-Fi ' + sw.wifi);
   let rooms = null;
   if (sw.found) {
     const roomsErr = el('p', { className: 'muted small', role: 'status' });
@@ -1048,8 +1049,113 @@ function switchBlock(sw, players) {
     sw.error ? el('p', { className: 'error', textContent: sw.error }) : null,
     rooms,
     mode,
-    el('label', { className: 'row fed-by' }, el('span', { textContent: 'Fed by' }), select, err));
+    el('label', { className: 'row fed-by' }, el('span', { textContent: 'Fed by' }), select, err),
+    sw.found ? switchSettings(sw) : null);
 }
+
+// The switch's own settings: its name, its rooms' names and which rooms
+// are in use, and a restart. The same as in the Audioflow app.
+function switchSettings(sw) {
+  const path = 'switches/' + encodeURIComponent(sw.serial);
+  const nameField = (value) => {
+    const input = el('input', { type: 'text', value: value || '', maxLength: 15, spellcheck: false });
+    input.setAttribute('pattern', '[ -~]{1,15}');
+    return input;
+  };
+  // Runs a change, with a note while the switch catches up.
+  const apply = async (buttons, status, run) => {
+    for (const b of buttons) b.disabled = true;
+    status.className = 'muted small';
+    status.textContent = 'Saving… the switch takes a few seconds.';
+    try {
+      await run();
+      await loadSwitches();
+    } catch (x) {
+      status.className = 'error';
+      status.textContent = x.message;
+      for (const b of buttons) b.disabled = false;
+    }
+  };
+
+  const swName = nameField(sw.name);
+  swName.setAttribute('aria-label', 'Switch name');
+  const swSave = el('button', { type: 'submit', className: 'small', textContent: 'Rename' });
+  const swStatus = el('span', { role: 'status' });
+  const nameForm = el('form', { className: 'row switch-name' },
+    el('span', { textContent: 'Name' }), swName, swSave, swStatus);
+  nameForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    apply([swSave], swStatus, () => api('PUT', path + '/name', { name: swName.value }));
+  });
+
+  const zones = [...(sw.zones || []).map((z) => ({ ...z, enabled: true })),
+    ...(sw.disabled || []).map((z) => ({ ...z, enabled: false }))].sort((a, b) => a.n - b.n);
+  const rows = zones.map((z) => {
+    const name = nameField(z.name);
+    const letter = String.fromCharCode(64 + z.n);
+    name.setAttribute('aria-label', 'Name of zone ' + letter);
+    const inUse = el('input', { type: 'checkbox', checked: z.enabled });
+    const save = el('button', { type: 'submit', className: 'small', textContent: 'Save' });
+    const status = el('span', { role: 'status' });
+    const form = el('form', { className: 'row zone' },
+      el('span', { className: 'zone-letter', textContent: 'Zone ' + letter }), name,
+      el('label', { className: 'in-use' }, inUse, el('span', { textContent: 'In use' })),
+      save, status);
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      apply([save], status, () => api('PUT', path + '/zones/' + z.n, { name: name.value, enabled: inUse.checked }));
+    });
+    return form;
+  });
+
+  // Two steps rather than a dialog: the speakers go quiet while it restarts.
+  const restart = el('button', { type: 'button', className: 'ghost small', textContent: 'Restart switch' });
+  const restartNote = el('span', { className: 'muted small', role: 'status' });
+  let armed = false;
+  restart.addEventListener('click', async () => {
+    if (!armed) {
+      armed = true;
+      restart.textContent = 'Restart now';
+      restartNote.className = 'muted small';
+      restartNote.textContent = 'The speakers go quiet while it restarts and looks for a firmware update.';
+      setTimeout(() => {
+        if (armed) {
+          armed = false;
+          restart.textContent = 'Restart switch';
+          restartNote.textContent = '';
+        }
+      }, 8000);
+      return;
+    }
+    armed = false;
+    restart.disabled = true;
+    try {
+      await api('POST', path + '/restart');
+      restartNote.textContent = 'Restarting. It should be back in a minute or so; then press Scan now.';
+    } catch (x) {
+      restartNote.className = 'error';
+      restartNote.textContent = x.message;
+      restart.disabled = false;
+      restart.textContent = 'Restart switch';
+    }
+  });
+
+  const details = el('details', { className: 'switch-settings', open: openSettings.has(sw.serial) });
+  details.addEventListener('toggle', () => {
+    if (details.open) openSettings.add(sw.serial); else openSettings.delete(sw.serial);
+  });
+  details.append(
+    el('summary', { textContent: 'Names and rooms in use' }),
+    nameForm,
+    el('p', { className: 'note-inline', textContent: 'Names are up to 15 plain characters. '
+      + 'A room not in use can\'t be chosen, here or in the app.' }),
+    ...rows,
+    el('p', {}, restart, ' ', restartNote));
+  return details;
+}
+
+// Settings sections left open stay open when the list is read again.
+const openSettings = new Set();
 
 $('switches-refresh').addEventListener('click', async () => {
   try {

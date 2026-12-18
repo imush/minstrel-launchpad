@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -131,16 +132,10 @@ func (c *Console) switchMode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	serial := r.PathValue("serial")
-	addr, ok := c.Speakers.Finder.Addr(serial)
-	if !ok {
-		http.Error(w, "that switch isn't on the network now", http.StatusNotFound)
-		return
-	}
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
-	if sw, err := c.Speakers.Client.Get(ctx, addr); err != nil || sw.Serial != serial {
-		c.Speakers.Finder.Refresh()
-		http.Error(w, "that switch doesn't answer; try Scan now", http.StatusBadGateway)
+	addr, ok := c.switchAt(ctx, w, serial)
+	if !ok {
 		return
 	}
 	if _, err := c.Speakers.Client.SetExclusive(ctx, addr, *req.Exclusive); err != nil {
@@ -165,16 +160,10 @@ func (c *Console) switchRooms(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	serial := r.PathValue("serial")
-	addr, ok := c.Speakers.Finder.Addr(serial)
-	if !ok {
-		http.Error(w, "that switch isn't on the network now", http.StatusNotFound)
-		return
-	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	if sw, err := c.Speakers.Client.Get(ctx, addr); err != nil || sw.Serial != serial {
-		c.Speakers.Finder.Refresh()
-		http.Error(w, "that switch doesn't answer; try Scan now", http.StatusBadGateway)
+	addr, ok := c.switchAt(ctx, w, serial)
+	if !ok {
 		return
 	}
 	switch _, err := c.Speakers.Client.Set(ctx, addr, req.On); {
@@ -194,5 +183,114 @@ func (c *Console) refreshSwitches(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.Speakers.Finder.Refresh()
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// switchAt finds the switch with this serial number and checks that it
+// still answers there, writing the error if not.
+func (c *Console) switchAt(ctx context.Context, w http.ResponseWriter, serial string) (string, bool) {
+	addr, ok := c.Speakers.Finder.Addr(serial)
+	if !ok {
+		http.Error(w, "that switch isn't on the network now", http.StatusNotFound)
+		return "", false
+	}
+	if sw, err := c.Speakers.Client.Get(ctx, addr); err != nil || sw.Serial != serial {
+		c.Speakers.Finder.Refresh()
+		http.Error(w, "that switch doesn't answer; try Scan now", http.StatusBadGateway)
+		return "", false
+	}
+	return addr, true
+}
+
+// configError answers a refused or failed change to a switch's settings.
+func configError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, audioflow.ErrBadName), errors.Is(err, audioflow.ErrSilent),
+		errors.Is(err, audioflow.ErrNoZone), errors.Is(err, audioflow.ErrLastRoom):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	default:
+		http.Error(w, err.Error(), http.StatusBadGateway)
+	}
+}
+
+// renameSwitch sets the name the switch shows in its own app and here.
+func (c *Console) renameSwitch(w http.ResponseWriter, r *http.Request) {
+	if c.Speakers == nil {
+		http.NotFound(w, r)
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	serial := r.PathValue("serial")
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	addr, ok := c.switchAt(ctx, w, serial)
+	if !ok {
+		return
+	}
+	if _, err := c.Speakers.Client.Rename(ctx, addr, req.Name); err != nil {
+		configError(w, err)
+		return
+	}
+	c.Log.Info("speaker switch renamed on the console", "serial", serial, "name", req.Name)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// setZone names a room and says whether it is in use: a room not in use
+// can't be chosen, here or in the app.
+func (c *Console) setZone(w http.ResponseWriter, r *http.Request) {
+	if c.Speakers == nil {
+		http.NotFound(w, r)
+		return
+	}
+	var req struct {
+		Name    string `json:"name"`
+		Enabled *bool  `json:"enabled"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	n, err := strconv.Atoi(r.PathValue("n"))
+	if err != nil || n < 1 || n > 4 || req.Enabled == nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	serial := r.PathValue("serial")
+	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+	defer cancel()
+	addr, ok := c.switchAt(ctx, w, serial)
+	if !ok {
+		return
+	}
+	if _, err := c.Speakers.Client.SetZone(ctx, addr, n, req.Name, *req.Enabled); err != nil {
+		configError(w, err)
+		return
+	}
+	c.Log.Info("speaker switch room changed on the console", "serial", serial, "zone", n, "name", req.Name, "enabled", *req.Enabled)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// restartSwitch restarts a switch, which also looks for a firmware update.
+func (c *Console) restartSwitch(w http.ResponseWriter, r *http.Request) {
+	if c.Speakers == nil {
+		http.NotFound(w, r)
+		return
+	}
+	serial := r.PathValue("serial")
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	defer cancel()
+	addr, ok := c.switchAt(ctx, w, serial)
+	if !ok {
+		return
+	}
+	if err := c.Speakers.Client.Restart(ctx, addr); err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	c.Log.Info("speaker switch restarted from the console", "serial", serial)
 	w.WriteHeader(http.StatusNoContent)
 }

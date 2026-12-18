@@ -206,6 +206,7 @@ The same things from the command line:
 | `-console-tls` | `LAUNCHPAD_CONSOLE_TLS` |                     | serve the console over HTTPS                        |
 | `-public`  | `LAUNCHPAD_PUBLIC`  |                             | host[:port] for outside access, comma-separated; overrides the console |
 | `-servers` | `LAUNCHPAD_SERVERS` |                             | description URLs of servers discovery misses; overrides the console |
+| `-switches` | `LAUNCHPAD_SWITCHES` |                          | addresses of Audioflow speaker switches that broadcasts don't reach, comma-separated |
 | `-bridge`  | `LAUNCHPAD_BRIDGE`  | `:7445`                     | where to serve the Subsonic bridge, home network only; `off` to disable; overrides the console |
 | `-name`    | `LAUNCHPAD_NAME`    | host name                   | shown in the app                                    |
 | `-data`    | `LAUNCHPAD_DATA`    | user config dir             | certificate, key, devices, settings, console password |

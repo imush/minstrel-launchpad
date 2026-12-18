@@ -10,6 +10,9 @@
 //	GET /zones       every zone's name, enabled flag and on/off state
 //	PUT /zones/N     "1" on, "0" off (N counts from 1)
 //	PUT /exclusive   "enable" or "disable": one zone at a time, or several
+//	PUT /switch      the switch's name, plain ASCII, at most 15 characters
+//	PUT /zonename/N  "1" or "0" (enabled) followed by the zone's name
+//	GET /reboot_now  restart, which also looks for a firmware update
 package audioflow
 
 import (
@@ -49,17 +52,21 @@ type Zone struct {
 	On   bool   `json:"on"`
 }
 
-// Switch is a speaker switch and the state of its zones. Zones disabled in
-// the Audioflow app are left out: nothing is wired to them.
+// Switch is a speaker switch and the state of its zones. Zones holds the
+// enabled ones, the rooms that can be chosen; Disabled the ones switched
+// off in its settings, where nothing is wired.
 type Switch struct {
 	Serial   string `json:"serial"`
 	Model    string `json:"model"`
 	Name     string `json:"name"`
 	Firmware string `json:"firmware,omitempty"`
-	Addr     string `json:"addr"`
+	// Wifi is the network it is on, as it says: "SSID [channel] (signal)".
+	Wifi string `json:"wifi,omitempty"`
+	Addr string `json:"addr"`
 	// Exclusive: one zone at a time; turning one on turns the others off.
 	Exclusive bool   `json:"exclusive"`
 	Zones     []Zone `json:"zones"`
+	Disabled  []Zone `json:"disabled,omitempty"`
 }
 
 // Client talks HTTP to switches.
@@ -110,6 +117,7 @@ func (c *Client) Get(ctx context.Context, addr string) (Switch, error) {
 		Model     string `json:"model"`
 		Serial    string `json:"serial"`
 		Version   string `json:"version"`
+		Wifi      string `json:"wifi"`
 		Exclusive bool   `json:"exclusive"`
 	}
 	data, err := c.do(ctx, http.MethodGet, base+"/switch", "")
@@ -119,26 +127,23 @@ func (c *Client) Get(ctx context.Context, addr string) (Switch, error) {
 	if err := json.Unmarshal(data, &sw); err != nil {
 		return Switch{}, fmt.Errorf("audioflow /switch: %w", err)
 	}
-	zones, err := c.zones(ctx, base)
+	data, err = c.do(ctx, http.MethodGet, base+"/zones", "")
+	if err != nil {
+		return Switch{}, err
+	}
+	zones, disabled, err := parseZones(data)
 	if err != nil {
 		return Switch{}, err
 	}
 	return Switch{
 		Serial: strings.TrimSpace(sw.Serial), Model: strings.TrimSpace(sw.Model),
-		Name: strings.TrimSpace(sw.Name), Firmware: sw.Version, Addr: addr,
-		Exclusive: sw.Exclusive, Zones: zones,
+		Name: strings.TrimSpace(sw.Name), Firmware: sw.Version, Wifi: strings.TrimSpace(sw.Wifi), Addr: addr,
+		Exclusive: sw.Exclusive, Zones: zones, Disabled: disabled,
 	}, nil
 }
 
-func (c *Client) zones(ctx context.Context, base string) ([]Zone, error) {
-	data, err := c.do(ctx, http.MethodGet, base+"/zones", "")
-	if err != nil {
-		return nil, err
-	}
-	return parseZones(data)
-}
-
-func parseZones(data []byte) ([]Zone, error) {
+// parseZones reads /zones into the enabled zones and the disabled ones.
+func parseZones(data []byte) (zones, disabled []Zone, err error) {
 	var resp struct {
 		Zones []struct {
 			// A number in some firmware, a string in the API document.
@@ -149,24 +154,29 @@ func parseZones(data []byte) ([]Zone, error) {
 		} `json:"zones"`
 	}
 	if err := json.Unmarshal(data, &resp); err != nil {
-		return nil, fmt.Errorf("audioflow /zones: %w", err)
+		return nil, nil, fmt.Errorf("audioflow /zones: %w", err)
 	}
-	zones := []Zone{}
+	zones = []Zone{}
 	for i, z := range resp.Zones {
 		n := i + 1
 		if id, err := strconv.Atoi(strings.Trim(string(z.ID), `" `)); err == nil {
 			n = id + 1 // ids count from 0, zone numbers from 1
 		}
+		zone := Zone{N: n, Name: strings.TrimSpace(z.Name), On: strings.EqualFold(z.State, "on")}
 		if z.Enabled == 0 {
-			continue
+			disabled = append(disabled, zone)
+		} else {
+			zones = append(zones, zone)
 		}
-		zones = append(zones, Zone{N: n, Name: strings.TrimSpace(z.Name), On: strings.EqualFold(z.State, "on")})
 	}
-	return zones, nil
+	return zones, disabled, nil
 }
 
 // ErrNoZone: a zone the switch doesn't have, or has disabled.
 var ErrNoZone = errors.New("no such zone")
+
+// ErrLastRoom: disabling the zone would leave none to choose.
+var ErrLastRoom = errors.New("at least one room must stay in use")
 
 // ErrSilent: the change would leave no speakers playing.
 var ErrSilent = errors.New("at least one zone must stay on")
@@ -281,6 +291,119 @@ func (c *Client) SetExclusive(ctx context.Context, addr string, exclusive bool) 
 	}
 	if err == nil {
 		err = fmt.Errorf("the switch still reports the old mode (firmware %s)", sw.Firmware)
+	}
+	return sw, err
+}
+
+// MaxName is the longest name the switch takes, for itself and its zones.
+const MaxName = 15
+
+// ErrBadName: a name the switch can't take.
+var ErrBadName = fmt.Errorf("a name is 1 to %d plain characters: letters, digits, spaces and punctuation", MaxName)
+
+// CleanName trims a name and checks that the switch can take it: plain
+// printable ASCII, as the API document says.
+func CleanName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || len(name) > MaxName {
+		return "", ErrBadName
+	}
+	for _, r := range name {
+		if r < 0x20 || r > 0x7e {
+			return "", ErrBadName
+		}
+	}
+	return name, nil
+}
+
+// Rename names the switch, and returns it as it is afterwards.
+func (c *Client) Rename(ctx context.Context, addr, name string) (Switch, error) {
+	name, err := CleanName(name)
+	if err != nil {
+		return Switch{}, err
+	}
+	if _, err := c.do(ctx, http.MethodPut, "http://"+addr+"/switch", name); err != nil {
+		return Switch{}, err
+	}
+	return c.until(ctx, addr, func(sw Switch) bool { return sw.Name == name })
+}
+
+// SetZone names zone n and enables or disables it. A disabled zone can't
+// be chosen; at least one must stay enabled. A zone playing is switched
+// off before it is disabled, unless it is the only one playing.
+func (c *Client) SetZone(ctx context.Context, addr string, n int, name string, enabled bool) (Switch, error) {
+	name, err := CleanName(name)
+	if err != nil {
+		return Switch{}, err
+	}
+	sw, err := c.Get(ctx, addr)
+	if err != nil {
+		return Switch{}, err
+	}
+	i := slices.IndexFunc(sw.Zones, func(z Zone) bool { return z.N == n })
+	if i < 0 && !slices.ContainsFunc(sw.Disabled, func(z Zone) bool { return z.N == n }) {
+		return sw, fmt.Errorf("zone %d: %w", n, ErrNoZone)
+	}
+	base := "http://" + addr
+	if i >= 0 && !enabled {
+		if len(sw.Zones) == 1 {
+			return sw, ErrLastRoom
+		}
+		if sw.Zones[i].On {
+			on := 0
+			for _, z := range sw.Zones {
+				if z.On {
+					on++
+				}
+			}
+			if on == 1 {
+				return sw, fmt.Errorf("%w: %s is the only room playing, so choose another first", ErrSilent, sw.Zones[i].Name)
+			}
+			if _, err := c.do(ctx, http.MethodPut, base+"/zones/"+strconv.Itoa(n), "0"); err != nil {
+				return sw, err
+			}
+		}
+	}
+	flag := "0"
+	if enabled {
+		flag = "1"
+	}
+	if _, err := c.do(ctx, http.MethodPut, base+"/zonename/"+strconv.Itoa(n), flag+name); err != nil {
+		return sw, err
+	}
+	return c.until(ctx, addr, func(sw Switch) bool {
+		list := sw.Disabled
+		if enabled {
+			list = sw.Zones
+		}
+		return slices.ContainsFunc(list, func(z Zone) bool { return z.N == n && z.Name == name })
+	})
+}
+
+// Restart restarts the switch, which also looks for a firmware update. It
+// is away for a little while afterwards.
+func (c *Client) Restart(ctx context.Context, addr string) error {
+	_, err := c.do(ctx, http.MethodGet, "http://"+addr+"/reboot_now", "")
+	return err
+}
+
+// until reads the switch until done says the change shows, for a few
+// seconds, and returns the last reading.
+func (c *Client) until(ctx context.Context, addr string, done func(Switch) bool) (Switch, error) {
+	var sw Switch
+	var err error
+	for range 10 {
+		if sw, err = c.Get(ctx, addr); err == nil && done(sw) {
+			return sw, nil
+		}
+		select {
+		case <-ctx.Done():
+			return sw, ctx.Err()
+		case <-time.After(settle):
+		}
+	}
+	if err == nil {
+		err = fmt.Errorf("the switch doesn't show the change yet (firmware %s)", sw.Firmware)
 	}
 	return sw, err
 }

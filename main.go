@@ -218,6 +218,8 @@ func serve(args []string) error {
 	servers := fs.String("servers", env("LAUNCHPAD_SERVERS", ""),
 		"comma-separated description URLs of media servers discovery doesn't find;\n"+
 			"when set, they can't be changed on the console (LAUNCHPAD_SERVERS)")
+	switchAddrs := fs.String("switches", env("LAUNCHPAD_SWITCHES", ""),
+		"addresses (host or host:port) of speaker switches that broadcasts don't reach, comma-separated")
 	name := fs.String("name", env("LAUNCHPAD_NAME", host), "name shown in the app (LAUNCHPAD_NAME)")
 	satLink := fs.String("satellite", env("LAUNCHPAD_SATELLITE", ""),
 		"minstrel-satellite invitation link, for homes the app can't reach directly;\n"+
@@ -292,6 +294,11 @@ func serve(args []string) error {
 	finder := audioflow.NewFinder(log)
 	go finder.Run(ctx)
 	switchClient := audioflow.NewClient()
+	for _, a := range strings.Split(*switchAddrs, ",") {
+		if a = strings.TrimSpace(a); a != "" {
+			go rememberSwitch(ctx, finder, switchClient, a, log)
+		}
+	}
 	rooms := &audioflow.Service{
 		Finder: finder, Client: switchClient,
 		Links: func() []audioflow.Link {
@@ -760,4 +767,25 @@ func status(args []string) error {
 		fmt.Printf("  %s  %s\n", s.Name, s.Location)
 	}
 	return nil
+}
+
+// rememberSwitch reads a speaker switch given by address, every minute
+// until it answers, and adds it to those found by broadcast.
+func rememberSwitch(ctx context.Context, f *audioflow.Finder, c *audioflow.Client, addr string, log *slog.Logger) {
+	for {
+		rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		sw, err := c.Get(rctx, addr)
+		cancel()
+		if err == nil && sw.Serial != "" {
+			f.Remember(sw.Serial, sw.Model, addr)
+			log.Info("speaker switch found by address", "model", sw.Model, "serial", sw.Serial, "addr", addr)
+			return
+		}
+		log.Debug("speaker switch doesn't answer yet", "addr", addr, "err", err)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Minute):
+		}
+	}
 }
