@@ -212,7 +212,7 @@ func (c *Client) Set(ctx context.Context, addr string, on []int) (Switch, error)
 			}
 		}
 	}
-	after, err := c.Get(ctx, addr)
+	after, err := c.settled(ctx, addr, on)
 	if err != nil || !sw.Exclusive {
 		return after, err
 	}
@@ -230,7 +230,29 @@ func (c *Client) Set(ctx context.Context, addr string, on []int) (Switch, error)
 	if !changed {
 		return after, nil
 	}
-	return c.Get(ctx, addr)
+	return c.settled(ctx, addr, on)
+}
+
+// settled reads the switch until exactly the zones in on are on, for a few
+// seconds: like its mode, its zones show a change only a moment later. It
+// returns the last reading either way.
+func (c *Client) settled(ctx context.Context, addr string, on []int) (Switch, error) {
+	var sw Switch
+	var err error
+	for range 10 {
+		if sw, err = c.Get(ctx, addr); err != nil {
+			return sw, err
+		}
+		if !slices.ContainsFunc(sw.Zones, func(z Zone) bool { return z.On != slices.Contains(on, z.N) }) {
+			return sw, nil
+		}
+		select {
+		case <-ctx.Done():
+			return sw, nil
+		case <-time.After(settle):
+		}
+	}
+	return sw, nil
 }
 
 // SetExclusive turns one-zone-at-a-time mode on or off, and returns the
@@ -243,12 +265,28 @@ func (c *Client) SetExclusive(ctx context.Context, addr string, exclusive bool) 
 	if _, err := c.do(ctx, http.MethodPut, "http://"+addr+"/exclusive", v); err != nil {
 		return Switch{}, err
 	}
-	sw, err := c.Get(ctx, addr)
-	if err == nil && sw.Exclusive != exclusive {
-		err = fmt.Errorf("the switch kept exclusive mode %v (firmware %s)", sw.Exclusive, sw.Firmware)
+	// The switch takes a moment: read straight back, it still reports the
+	// old mode. Give it a few seconds.
+	var sw Switch
+	var err error
+	for range 10 {
+		if sw, err = c.Get(ctx, addr); err == nil && sw.Exclusive == exclusive {
+			return sw, nil
+		}
+		select {
+		case <-ctx.Done():
+			return sw, ctx.Err()
+		case <-time.After(settle):
+		}
+	}
+	if err == nil {
+		err = fmt.Errorf("the switch still reports the old mode (firmware %s)", sw.Firmware)
 	}
 	return sw, err
 }
+
+// settle is how long to wait between checks for a change to show.
+var settle = 500 * time.Millisecond
 
 // Pong is a switch's answer to "afping".
 type Pong struct {

@@ -997,13 +997,15 @@ function switchBlock(sw, players) {
     const modeErr = el('span', { className: 'error', role: 'alert' });
     const several = el('input', { type: 'checkbox', checked: !sw.exclusive });
     several.addEventListener('change', async () => {
-      modeErr.textContent = '';
+      modeErr.textContent = 'Changing… the switch takes a few seconds.';
+      modeErr.className = 'muted small';
       several.disabled = true;
       try {
         await api('PUT', 'switches/' + encodeURIComponent(sw.serial) + '/mode', { exclusive: !several.checked });
         await loadSwitches();
       } catch (x) {
         several.checked = !several.checked;
+        modeErr.className = 'error';
         modeErr.textContent = x.message;
       } finally {
         several.disabled = false;

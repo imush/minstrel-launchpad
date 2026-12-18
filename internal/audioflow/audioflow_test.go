@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // fake is a switch with three zones, as on a 3S-3Z.
@@ -22,6 +23,9 @@ type fake struct {
 	autoOff bool
 	on      [3]bool
 	puts    []string
+	// pending is a mode change that shows after lag more reads.
+	pending bool
+	lag     int
 }
 
 func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -29,6 +33,11 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	switch {
 	case r.Method == http.MethodGet && r.URL.Path == "/switch":
+		if f.lag > 0 {
+			if f.lag--; f.lag == 0 {
+				f.exclusive = f.pending
+			}
+		}
 		fmt.Fprintf(w, `{"name":"Audioflow","model":"3S-3Z","serial":"000208310","version":"1.10.000039","exclusive":%v}`, f.exclusive)
 	case r.Method == http.MethodGet && r.URL.Path == "/zones":
 		names := []string{"Living Room", "Family Room", "Basement"}
@@ -44,7 +53,8 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPut && r.URL.Path == "/exclusive":
 		body, _ := io.ReadAll(r.Body)
 		f.puts = append(f.puts, "exclusive="+string(body))
-		f.exclusive = string(body) == "enable"
+		// Like the real switch, the new mode shows only a little later.
+		f.pending, f.lag = string(body) == "enable", 2
 		w.WriteHeader(http.StatusOK)
 	case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/zones/"):
 		n, err := strconv.Atoi(strings.TrimPrefix(r.URL.Path, "/zones/"))
@@ -101,6 +111,7 @@ func TestParseZonesSkipsDisabledAndTakesStringIDs(t *testing.T) {
 }
 
 func TestSetExclusive(t *testing.T) {
+	settle = time.Millisecond
 	for _, auto := range []bool{true, false} {
 		f := &fake{exclusive: true, autoOff: auto, on: [3]bool{false, true, false}}
 		sw, err := NewClient().Set(context.Background(), start(t, f), []int{3})
@@ -162,6 +173,7 @@ func TestParsePong(t *testing.T) {
 }
 
 func TestSetExclusiveMode(t *testing.T) {
+	settle = time.Millisecond
 	f := &fake{exclusive: true, on: [3]bool{false, true, false}}
 	addr := start(t, f)
 	sw, err := NewClient().SetExclusive(context.Background(), addr, false)
