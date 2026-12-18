@@ -201,7 +201,7 @@ func (r *Registry) scan(ctx context.Context) {
 	var wg sync.WaitGroup
 	for _, ifc := range lan.IPv4() {
 		wg.Go(func() {
-			for loc, age := range search(ifc, r.log) {
+			for loc, age := range search(ifc, searchTarget, r.log) {
 				mu.Lock()
 				found[loc] = max(found[loc], age)
 				mu.Unlock()
@@ -276,7 +276,7 @@ func (r *Registry) expire() {
 
 // search sends an SSDP M-SEARCH out of one interface and collects the
 // description locations that answer within a few seconds.
-func search(ifc lan.Interface, log *slog.Logger) map[string]time.Duration {
+func search(ifc lan.Interface, st string, log *slog.Logger) map[string]time.Duration {
 	c, err := net.ListenPacket("udp4", net.JoinHostPort(ifc.Addr.String(), "0"))
 	if err != nil {
 		log.Debug("ssdp: can't open socket", "interface", ifc.Name, "err", err)
@@ -291,7 +291,7 @@ func search(ifc lan.Interface, log *slog.Logger) map[string]time.Duration {
 		"HOST: 239.255.255.250:1900\r\n" +
 		"MAN: \"ssdp:discover\"\r\n" +
 		"MX: 2\r\n" +
-		"ST: " + searchTarget + "\r\n" +
+		"ST: " + st + "\r\n" +
 		"USER-AGENT: minstrel-launchpad UPnP/1.1\r\n\r\n")
 	dst := &net.UDPAddr{IP: net.IPv4(239, 255, 255, 250), Port: 1900}
 	for range 2 { // UDP may drop one

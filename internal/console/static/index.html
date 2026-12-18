@@ -51,6 +51,7 @@
     <nav class="tabs pages" role="tablist" aria-label="Sections">
       <button role="tab" aria-selected="true" class="tab page-tab" data-page="general">General</button>
       <button role="tab" aria-selected="false" class="tab page-tab" data-page="servers">Media servers</button>
+      <button role="tab" aria-selected="false" class="tab page-tab" data-page="speakers" id="speakers-tab">Speakers</button>
       <button role="tab" aria-selected="false" class="tab page-tab" data-page="devices">Paired devices</button>
     </nav>
 
@@ -189,6 +190,22 @@
       <p class="muted small">Who can use an account: devices you tick under <b>Paired devices</b>, plus, if you choose,
         every paired device at home or everywhere. <b>Announce on the home network</b> also shows a read-only account
         to every DLNA app and player at home, paired or not, like any media server.</p>
+    </section>
+    </div>
+
+    <div class="page" id="page-speakers" role="tabpanel" hidden>
+    <section class="card">
+      <div class="bar">
+        <h2>Speaker switches</h2>
+        <button id="switches-refresh" class="ghost">Scan now</button>
+      </div>
+      <p class="muted">An Audioflow speaker switch between a player and the speakers in several rooms. Say which player
+        feeds it, and the app offers the rooms with that player: tap one to play there.</p>
+      <div id="switch-list"></div>
+      <p class="muted small empty" id="no-switches">Looking for speaker switches… They're searched for every minute.</p>
+      <p class="error" id="switches-error" role="alert"></p>
+      <p class="muted small">The rooms show as they are now. Names, and whether one room or several may play at once,
+        are set in the Audioflow app.</p>
     </section>
     </div>
 

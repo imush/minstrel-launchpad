@@ -28,6 +28,19 @@ type Settings struct {
 	Subsonic []SubsonicServer `json:"subsonic,omitempty"`
 	// BridgePort is where the Subsonic bridge listens; 0 for the default.
 	BridgePort int `json:"bridgePort,omitempty"`
+	// SpeakerSwitches say which player feeds each Audioflow switch, so the
+	// app can offer its rooms with that player.
+	SpeakerSwitches []SpeakerSwitch `json:"speakerSwitches,omitempty"`
+}
+
+// SpeakerSwitch links a speaker switch, by serial number, to the player
+// wired to its input.
+type SpeakerSwitch struct {
+	Serial string `json:"serial"`
+	// Player is the player's UPnP UDN; PlayerName is kept for the console
+	// while the player is off.
+	Player     string `json:"player"`
+	PlayerName string `json:"playerName,omitempty"`
 }
 
 // SubsonicServer is one Subsonic-API server and the accounts used on it.

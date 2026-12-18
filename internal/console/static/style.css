@@ -230,3 +230,13 @@ dialog#device-dialog .push-right { margin-left: auto; }
 .list.devices tbody tr:hover td, .list.devices tbody tr:focus-visible td { background: rgba(127, 127, 127, 0.08); }
 .list.devices tbody tr:focus-visible { outline: 2px solid var(--link); outline-offset: -2px; }
 .dev-facts .secondary { display: block; color: var(--muted); font-size: 12.5px; }
+
+/* Speaker switches */
+.switch { border-top: 1px solid var(--line, #ddd); padding: .6rem 0; }
+.switch:first-child { border-top: none; }
+.switch h3 { margin: 0 0 .2rem; font-size: 1rem; }
+.switch .rooms { list-style: none; padding: 0; margin: .3rem 0 .5rem; }
+.switch .rooms li { padding: .1rem 0; }
+.switch select { margin-left: .4rem; }
+.switch .fed-by span { white-space: nowrap; }
+.switch .fed-by select { flex: 1; min-width: 0; }

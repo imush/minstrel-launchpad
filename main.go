@@ -28,6 +28,7 @@ import (
 
 	"github.com/skip2/go-qrcode"
 
+	"github.com/imush/minstrel-launchpad/internal/audioflow"
 	"github.com/imush/minstrel-launchpad/internal/auth"
 	"github.com/imush/minstrel-launchpad/internal/bridge"
 	"github.com/imush/minstrel-launchpad/internal/certs"
@@ -287,6 +288,26 @@ func serve(args []string) error {
 	reg := discovery.New(serverList, log)
 	go reg.Run(ctx)
 
+	// Speaker switches: found by broadcast, linked to players on the console.
+	finder := audioflow.NewFinder(log)
+	go finder.Run(ctx)
+	switchClient := audioflow.NewClient()
+	rooms := &audioflow.Service{
+		Finder: finder, Client: switchClient,
+		Links: func() []audioflow.Link {
+			set, err := setFile.Load()
+			if err != nil {
+				log.Error("reading settings", "err", err)
+				return nil
+			}
+			var links []audioflow.Link
+			for _, l := range set.SpeakerSwitches {
+				links = append(links, audioflow.Link{Serial: l.Serial, Player: l.Player})
+			}
+			return links
+		},
+	}
+
 	fp := certs.Fingerprint(cert)
 	pairing := &server.Pairing{Fingerprint: fp, Port: port, Store: store}
 	pairing.SetName(homeName)
@@ -337,6 +358,7 @@ func serve(args []string) error {
 	}
 	h := &server.Handler{
 		Bridge:     br,
+		Rooms:      rooms,
 		Transcoder: tc,
 		Version:    version,
 		Pairing:    pairing,
@@ -421,6 +443,7 @@ func serve(args []string) error {
 			Bridge:       br,
 			BridgePort:   bridgeLn,
 			BridgeLocked: bridgeLocked,
+			Speakers:     &console.Speakers{Finder: finder, Client: switchClient, Players: discovery.NewPlayers(log)},
 			NameLocked:   nameLocked, PublicLocked: publicLocked, ServersLocked: serversLocked,
 			SatelliteLocked: satelliteLocked, TLS: *consoleTLS,
 		}

@@ -85,6 +85,7 @@ async function showConsole() {
   $('console').hidden = false;
   $('logout').hidden = false;
   await load();
+  if (!$('page-speakers').hidden) loadSwitches();
 }
 
 async function load() {
@@ -320,6 +321,7 @@ function isLAN(ip) {
 
 function render(s) {
   state = s;
+  $('speakers-tab').hidden = !s.speakers;
   $('title').textContent = s.name;
   $('subtitle').textContent = 'minstrel-launchpad ' + s.version;
   $('build').textContent = s.build || '';
@@ -932,3 +934,69 @@ $('bridge-port-form').addEventListener('submit', async (e) => {
     btn.disabled = !!state?.bridgeLocked;
   }
 });
+
+// Speaker switches: which player feeds each, and its rooms as they are.
+async function loadSwitches() {
+  $('switches-error').textContent = '';
+  let r;
+  try {
+    r = await api('GET', 'switches');
+  } catch (x) {
+    $('switches-error').textContent = x.message;
+    return;
+  }
+  const list = r.switches || [];
+  $('no-switches').hidden = list.length > 0;
+  $('switch-list').replaceChildren(...list.map((sw) => switchBlock(sw, r.players || [])));
+}
+
+function switchBlock(sw, players) {
+  const err = el('span', { className: 'error', role: 'alert' });
+  const select = el('select', {}, el('option', { value: '', textContent: 'None' }));
+  select.setAttribute('aria-label', 'Player feeding ' + (sw.name || 'this switch'));
+  const known = new Set();
+  for (const p of players) {
+    known.add(p.udn);
+    select.append(el('option', { value: p.udn, textContent: p.name + (p.model && !p.name.includes(p.model) ? ' (' + p.model + ')' : '') }));
+  }
+  if (sw.player && !known.has(sw.player)) {
+    select.append(el('option', { value: sw.player, textContent: (sw.playerName || 'Player') + ' (not found now)' }));
+  }
+  select.value = sw.player || '';
+  select.addEventListener('change', async () => {
+    err.textContent = '';
+    const p = players.find((p) => p.udn === select.value);
+    const name = select.value ? (p ? p.name : sw.playerName || '') : '';
+    try {
+      await api('PUT', 'switches/' + encodeURIComponent(sw.serial), { player: select.value, playerName: name });
+    } catch (x) {
+      err.textContent = x.message;
+    }
+  });
+  const title = (sw.name || 'Audioflow') + (sw.model ? ' · ' + sw.model : '');
+  const facts = ['serial ' + sw.serial];
+  if (sw.addr) facts.push(sw.addr);
+  if (sw.firmware) facts.push('firmware ' + sw.firmware);
+  if (sw.found) facts.push(sw.exclusive ? 'one room at a time' : 'several rooms at once');
+  const rooms = sw.found
+    ? el('ul', { className: 'rooms' }, ...(sw.zones || []).map((z) =>
+      el('li', { textContent: (z.on ? '● ' : '○ ') + z.name + (z.on ? ' (playing)' : '') })))
+    : null;
+  return el('div', { className: 'switch' },
+    el('h3', { textContent: title }),
+    el('p', { className: 'muted small', textContent: facts.join(' · ') }),
+    sw.error ? el('p', { className: 'error', textContent: sw.error }) : null,
+    rooms,
+    el('label', { className: 'row fed-by' }, el('span', { textContent: 'Fed by' }), select, err));
+}
+
+$('switches-refresh').addEventListener('click', async () => {
+  try {
+    await api('POST', 'switches/refresh');
+  } catch (x) {
+    $('switches-error').textContent = x.message;
+    return;
+  }
+  setTimeout(loadSwitches, 3000);
+});
+$('speakers-tab').addEventListener('click', loadSwitches);

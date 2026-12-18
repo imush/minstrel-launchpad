@@ -96,6 +96,9 @@ type Console struct {
 	BridgePort *bridge.Listener
 	// BridgeLocked: the port is set by -bridge / LAUNCHPAD_BRIDGE.
 	BridgeLocked bool
+	// Speakers finds speaker switches and the players to link them to;
+	// nil when that is turned off.
+	Speakers *Speakers
 
 	// Set by flags or environment: shown, but not editable here.
 	NameLocked, PublicLocked, ServersLocked, SatelliteLocked bool
@@ -125,6 +128,9 @@ func (c *Console) Handler() http.Handler {
 	c.mux.HandleFunc("PUT /api/subsonic", c.authed(c.saveSubsonic))
 	c.mux.HandleFunc("POST /api/subsonic/test", c.authed(c.testSubsonic))
 	c.mux.HandleFunc("PUT /api/subsonic/port", c.authed(c.saveBridgePort))
+	c.mux.HandleFunc("GET /api/switches", c.authed(c.switches))
+	c.mux.HandleFunc("PUT /api/switches/{serial}", c.authed(c.linkSwitch))
+	c.mux.HandleFunc("POST /api/switches/refresh", c.authed(c.refreshSwitches))
 	return http.HandlerFunc(c.serve)
 }
 
@@ -342,6 +348,7 @@ func (c *Console) state(w http.ResponseWriter, r *http.Request) {
 		"bridgePort":      c.bridgePort(),
 		"bridgeLocked":    c.BridgeLocked,
 		"invitations":     invitations,
+		"speakers":        c.Speakers != nil,
 	})
 }
 

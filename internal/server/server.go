@@ -4,6 +4,8 @@
 //	POST /api/pair        {code, name} → {token, device}; the only open endpoint
 //	GET  /api/info        launchpad name, version, addresses (direct and relay), and the media servers
 //	POST /api/refresh     scan the LAN now
+//	GET  /api/rooms       speaker switches linked to players, with their rooms (rooms.go)
+//	PUT  /api/rooms/<serial>  {on: [zone numbers]}: play through those rooms
 //	*    /api/devices, /api/invitations: inviting others, for devices allowed to (sharing.go)
 //	*    /u/<ip:port>/... relay to a media server, with URLs rewritten
 //
@@ -27,6 +29,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/imush/minstrel-launchpad/internal/audioflow"
 	"github.com/imush/minstrel-launchpad/internal/auth"
 	"github.com/imush/minstrel-launchpad/internal/bridge"
 	"github.com/imush/minstrel-launchpad/internal/discovery"
@@ -69,6 +72,8 @@ type Handler struct {
 	// Bridge, when set, serves Subsonic accounts as UPnP servers. Its
 	// origin is relayed like any server's, for devices allowed the account.
 	Bridge *bridge.Bridge
+	// Rooms, when set, lets the app switch speaker switches' rooms.
+	Rooms *audioflow.Service
 }
 
 // allowed reports whether a host:port may be relayed to: a server
@@ -135,6 +140,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/api/refresh" && r.Method == http.MethodPost:
 		h.Registry.Refresh()
 		w.WriteHeader(http.StatusNoContent)
+	case r.URL.Path == "/api/rooms" || strings.HasPrefix(r.URL.Path, "/api/rooms/"):
+		h.rooms(w, r)
 	case strings.HasPrefix(r.URL.Path, "/u/"):
 		h.relay(w, r, dev)
 	default:
@@ -226,6 +233,8 @@ func (h *Handler) info(w http.ResponseWriter, r *http.Request, dev auth.Device) 
 			"write": dev.Write,
 		},
 		"servers": servers,
+		// The app asks /api/rooms only when there is something to ask.
+		"rooms": h.Rooms != nil,
 		// What the app may ask for in X-Minstrel-Transcode; none without ffmpeg.
 		"transcode": []string{},
 	}
