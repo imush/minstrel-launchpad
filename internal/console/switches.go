@@ -2,6 +2,7 @@ package console
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -148,6 +149,43 @@ func (c *Console) switchMode(w http.ResponseWriter, r *http.Request) {
 	}
 	c.Log.Info("speaker switch mode changed on the console", "serial", serial, "exclusive", *req.Exclusive)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// switchRooms turns on exactly the given zones of a switch, from the
+// console: the same as its buttons, linked to a player or not.
+func (c *Console) switchRooms(w http.ResponseWriter, r *http.Request) {
+	if c.Speakers == nil {
+		http.NotFound(w, r)
+		return
+	}
+	var req struct {
+		On []int `json:"on"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	serial := r.PathValue("serial")
+	addr, ok := c.Speakers.Finder.Addr(serial)
+	if !ok {
+		http.Error(w, "that switch isn't on the network now", http.StatusNotFound)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	if sw, err := c.Speakers.Client.Get(ctx, addr); err != nil || sw.Serial != serial {
+		c.Speakers.Finder.Refresh()
+		http.Error(w, "that switch doesn't answer; try Scan now", http.StatusBadGateway)
+		return
+	}
+	switch _, err := c.Speakers.Client.Set(ctx, addr, req.On); {
+	case errors.Is(err, audioflow.ErrSilent), errors.Is(err, audioflow.ErrNoZone):
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	case err != nil:
+		http.Error(w, err.Error(), http.StatusBadGateway)
+	default:
+		c.Log.Info("rooms switched on the console", "serial", serial, "on", req.On)
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 func (c *Console) refreshSwitches(w http.ResponseWriter, r *http.Request) {

@@ -243,3 +243,4 @@ dialog#device-dialog .push-right { margin-left: auto; }
 .switch .check { display: flex; gap: 8px; align-items: flex-start; margin: .4rem 0 .6rem; }
 .switch .check input { width: auto; margin-top: 3px; flex: none; }
 .switch .note-inline { display: block; color: var(--muted); font-size: 13px; }
+.switch .rooms .check { margin: .2rem 0; }

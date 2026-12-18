@@ -988,10 +988,35 @@ function switchBlock(sw, players) {
   const facts = ['serial ' + sw.serial];
   if (sw.addr) facts.push(sw.addr);
   if (sw.firmware) facts.push('firmware ' + sw.firmware);
-  const rooms = sw.found
-    ? el('ul', { className: 'rooms' }, ...(sw.zones || []).map((z) =>
-      el('li', { textContent: (z.on ? '● ' : '○ ') + z.name + (z.on ? ' (playing)' : '') })))
-    : null;
+  let rooms = null;
+  if (sw.found) {
+    const roomsErr = el('p', { className: 'muted small', role: 'status' });
+    const inputs = [];
+    const set = async (z, input) => {
+      const on = sw.exclusive ? [z.n] : inputs.filter((i) => i.checked).map((i) => i._n);
+      for (const i of inputs) i.disabled = true;
+      roomsErr.className = 'muted small';
+      roomsErr.textContent = 'Switching… the switch takes a few seconds.';
+      try {
+        await api('PUT', 'switches/' + encodeURIComponent(sw.serial) + '/rooms', { on });
+        await loadSwitches();
+      } catch (x) {
+        input.checked = !input.checked;
+        for (const i of inputs) i.disabled = false;
+        roomsErr.className = 'error';
+        roomsErr.textContent = x.message;
+      }
+    };
+    rooms = el('div', { className: 'rooms' }, ...(sw.zones || []).map((z) => {
+      const input = el('input', {
+        type: sw.exclusive ? 'radio' : 'checkbox', name: 'rooms-' + sw.serial, checked: z.on,
+      });
+      input._n = z.n;
+      inputs.push(input);
+      input.addEventListener('change', () => set(z, input));
+      return el('label', { className: 'check' }, input, el('span', { textContent: z.name }));
+    }), roomsErr);
+  }
   let mode = null;
   if (sw.found) {
     const modeErr = el('span', { className: 'error', role: 'alert' });
