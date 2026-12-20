@@ -61,6 +61,6 @@
   <Category>MediaApp:Music Tools:Utilities</Category>
   <WebUI>http://[IP]:7444/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/imush/minstrel-launchpad/main/templates/minstrel-launchpad.xml</TemplateURL>
-  <Icon>https://minstrelplayer.org/apple-touch-icon.png</Icon>
+  <Icon>https://raw.githubusercontent.com/imush/minstrel-launchpad/main/images/shared-apple-touch-icon-icon.png</Icon>
   <Config Name="Data" Target="/data" Default="/mnt/user/appdata/minstrel-launchpad" Mode="rw" Description="Pairings, the launchpad's TLS key and its settings. Keep it: recreating the container with an empty one unpairs every device." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/minstrel-launchpad</Config>
 </Container>
