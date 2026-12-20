@@ -55,6 +55,12 @@ func backend(t *testing.T) (*httptest.Server, *[]http.Header) {
 			io.WriteString(w, `<echo>`+strings.ReplaceAll(string(body), "http://", "received:")+`</echo><res>http://192.168.1.9:9790/a.flac</res>`)
 		case "/a.flac":
 			w.Header().Set("Content-Type", "audio/flac")
+			if seek := r.Header.Get("TimeSeekRange.dlna.org"); seek != "" {
+				w.Header().Set("TimeSeekRange.dlna.org", seek+"180.000/180.000")
+				_ = http.NewResponseController(w).Flush() // no known byte length
+				io.WriteString(w, audio)
+				return
+			}
 			http.ServeContent(w, r, "a.flac", time.Time{}, strings.NewReader(audio))
 		case "/b.mp3":
 			w.Header().Set("Content-Type", "audio/mpeg")
@@ -370,6 +376,27 @@ func TestTranscode(t *testing.T) {
 	if rec.Code != http.StatusPartialContent || rec.Body.String() != strings.ToUpper(audio)[4:] ||
 		rec.Header().Get("Content-Type") != transcode.ContentType {
 		t.Errorf("cached: %d %q %v", rec.Code, rec.Body, rec.Header())
+	}
+
+	// A time seek always streams the original, even if a client also
+	// asks for a conversion that is already cached or could start now.
+	for _, tc := range []struct{ profile, seek string }{
+		{"", "npt=0.000-"},
+		{"aac-192", "npt=12.345-"},
+		{"aac-128", "npt=12.345-"},
+	} {
+		headers := http.Header{}
+		headers.Set("TimeSeekRange.dlna.org", tc.seek)
+		if tc.profile != "" {
+			headers.Set(transcode.Header, tc.profile)
+		}
+		rec := do(h, "GET", "/u/"+be+"/a.flac", token, "", headers)
+		if rec.Code != http.StatusOK || rec.Body.String() != audio || !rec.Flushed ||
+			rec.Header().Get("TimeSeekRange.dlna.org") != tc.seek+"180.000/180.000" ||
+			rec.Header().Get("Content-Type") != "audio/flac" || rec.Header().Get("Content-Length") != "" ||
+			rec.Header().Get("X-Minstrel-Transcoded") != "" {
+			t.Errorf("seek %s with %q: %d %q %v, flushed=%v", tc.seek, tc.profile, rec.Code, rec.Body, rec.Header(), rec.Flushed)
+		}
 	}
 
 	// Another profile is another conversion.

@@ -285,8 +285,11 @@ func (h *Handler) relay(w http.ResponseWriter, r *http.Request, dev auth.Device)
 
 	// A compressed version, if asked for, already made, or made now below
 	// if the file turns out to be lossless.
+	// A DLNA time seek must reach the media server and must never fill
+	// the whole-track AAC cache with a partial stream.
 	profile, key := "", ""
-	if p := r.Header.Get(transcode.Header); p != "" && h.Transcoder != nil && r.Method == http.MethodGet {
+	if p := r.Header.Get(transcode.Header); p != "" && h.Transcoder != nil &&
+		r.Method == http.MethodGet && r.Header.Get("TimeSeekRange.dlna.org") == "" {
 		if _, ok := transcode.Bitrate(p); ok {
 			profile, key = p, transcode.Key(origin+"/"+rest+"?"+r.URL.RawQuery, p)
 			if f, ok := h.Transcoder.Cached(key); ok {
