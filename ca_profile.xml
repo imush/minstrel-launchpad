@@ -14,6 +14,6 @@
     to the support thread linked on the application; anything else to the
     Minstrel discussions at https://github.com/imush/minstrel/discussions.
   </Profile>
-  <Icon>https://minstrelplayer.org/apple-touch-icon.png</Icon>
+  <Icon>https://raw.githubusercontent.com/imush/minstrel-launchpad/main/images/shared-apple-touch-icon-icon.png</Icon>
   <WebPage>https://minstrelplayer.org/launchpad</WebPage>
 </CommunityApplications>
